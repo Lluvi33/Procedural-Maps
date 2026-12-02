@@ -1,0 +1,10 @@
+{
+    "name": "com.procgen.dungeon",
+    "version": "0.2.0",
+    "displayName": "ProcGen Dungeon",
+    "description": "Generador procedural de mapas modulares (salas y pasillos sobre rejilla de 4 m).",
+    "unity": "6000.3",
+    "dependencies": {
+        "com.unity.ai.navigation": "2.0.10"
+    }
+}

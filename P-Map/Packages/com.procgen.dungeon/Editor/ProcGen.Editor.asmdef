@@ -1,0 +1,7 @@
+{
+    "name": "ProcGen.Editor",
+    "rootNamespace": "ProcGen.EditorTools",
+    "references": ["ProcGen.Runtime"],
+    "includePlatforms": ["Editor"],
+    "autoReferenced": true
+}

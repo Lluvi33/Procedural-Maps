@@ -1,0 +1,6 @@
+{
+    "name": "ProcGen.Runtime",
+    "rootNamespace": "ProcGen",
+    "references": ["Unity.AI.Navigation"],
+    "autoReferenced": true
+}

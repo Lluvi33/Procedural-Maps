@@ -1,0 +1,34 @@
+# Unity (proyecto en P-Map/) - carpetas que Unity regenera solo
+P-Map/[Ll]ibrary/
+P-Map/[Tt]emp/
+P-Map/[Oo]bj/
+P-Map/[Bb]uild/
+P-Map/[Bb]uilds/
+P-Map/[Ll]ogs/
+P-Map/[Uu]ser[Ss]ettings/
+P-Map/[Mm]emoryCaptures/
+P-Map/[Rr]ecordings/
+
+# Archivos generados por Visual Studio / Rider
+P-Map/.vs/
+P-Map/.idea/
+P-Map/*.csproj
+P-Map/*.sln
+P-Map/*.suo
+P-Map/*.user
+P-Map/*.userprefs
+P-Map/*.pidb
+P-Map/*.booproj
+P-Map/*.svd
+P-Map/*.pdb
+P-Map/*.mdb
+P-Map/*.opendb
+P-Map/*.VC.db
+
+# Varios
+*.apk
+*.aab
+*.unitypackage
+crashlytics-build.properties
+.DS_Store
+Thumbs.db

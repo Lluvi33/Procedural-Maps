@@ -1,0 +1,80 @@
+using UnityEngine;
+
+namespace ProcGen
+{
+    public enum ConnectorType
+    {
+        Normal,       // puerta estándar (2 m)
+        Large,        // puerta ancha, misma celda
+        DropDown,     // agujero en el suelo (forward hacia abajo), solo bajada
+        DropLanding,  // zona de caída en el techo de la sala de abajo (forward hacia arriba)
+        Ladder        // conexión vertical de ida y vuelta
+    }
+
+    /// <summary>Hueco de conexión. Va en el centro del borde de una celda, a nivel de suelo, forward hacia fuera.</summary>
+    public class Connector : MonoBehaviour
+    {
+        public ConnectorType type = ConnectorType.Normal;
+
+        [Tooltip("El módulo vecino debe tener alguno de estos tags. Vacío = cualquiera.")]
+        public string[] allowedTags = new string[0];
+
+        [Tooltip("Tags obligatorios en el vecino (p. ej. 'Corridor_X'). Vacío = sin requisito.")]
+        public string[] requiredTags = new string[0];
+
+        public bool IsVertical =>
+            type == ConnectorType.DropDown || type == ConnectorType.DropLanding || type == ConnectorType.Ladder;
+
+        public bool IsOneWay => type == ConnectorType.DropDown || type == ConnectorType.DropLanding;
+
+        public static bool AreCompatible(ConnectorType a, ConnectorType b)
+        {
+            if (a == ConnectorType.DropDown) return b == ConnectorType.DropLanding;
+            if (a == ConnectorType.DropLanding) return b == ConnectorType.DropDown;
+            return a == b;
+        }
+
+        /// <summary>Dirección (ejes enteros) en espacio local del módulo.</summary>
+        public Vector3Int LocalDirection(Transform moduleRoot)
+        {
+            Vector3 f = moduleRoot.InverseTransformDirection(transform.forward);
+            return new Vector3Int(Mathf.RoundToInt(f.x), Mathf.RoundToInt(f.y), Mathf.RoundToInt(f.z));
+        }
+
+        /// <summary>Celda del módulo a la que pertenece este conector.</summary>
+        public Vector3Int OwnerCell(Transform moduleRoot)
+        {
+            Vector3 p = moduleRoot.InverseTransformPoint(transform.position);
+            Vector3 d = LocalDirection(moduleRoot);
+            return ProcGrid.LocalToCell(p - d * ProcGrid.HalfCell);
+        }
+
+        void OnDrawGizmos()
+        {
+            Gizmos.color = GizmoColor(type);
+            Gizmos.DrawSphere(transform.position, 0.15f);
+            Gizmos.DrawRay(transform.position, transform.forward * 1.5f);
+            if (!IsVertical)
+            {
+                float half = type == ConnectorType.Large ? 1.75f : 1f;
+                Vector3 a = transform.position - transform.right * half;
+                Vector3 b = transform.position + transform.right * half;
+                Gizmos.DrawLine(a, b);
+                Gizmos.DrawLine(a, a + Vector3.up * 2.5f);
+                Gizmos.DrawLine(b, b + Vector3.up * 2.5f);
+            }
+        }
+
+        public static Color GizmoColor(ConnectorType t)
+        {
+            switch (t)
+            {
+                case ConnectorType.Large: return new Color(1f, 0.6f, 0f);
+                case ConnectorType.DropDown:
+                case ConnectorType.DropLanding: return Color.red;
+                case ConnectorType.Ladder: return Color.magenta;
+                default: return Color.cyan;
+            }
+        }
+    }
+}

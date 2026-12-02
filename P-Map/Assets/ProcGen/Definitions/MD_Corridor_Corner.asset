@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 35fbcb06a89b29a46a49ef920acb1f10, type: 3}
+  m_Name: MD_Corridor_Corner
+  m_EditorClassIdentifier: ProcGen.Runtime::ProcGen.ModuleDefinition
+  id: corridor_corner
+  prefab: {fileID: 2539530538924409666, guid: 115ba40dff5dcbf4f9ea90cf92285f5f, type: 3}
+  tags:
+  - Corridor
+  weight: 2
+  maxCount: -1
+  minDistanceSameType: 0
+  forbiddenNeighborTags: []
+  allowedFloors: 

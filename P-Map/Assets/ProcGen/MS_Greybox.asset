@@ -1,0 +1,29 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c192960c6a3697142bdb2757e640d665, type: 3}
+  m_Name: MS_Greybox
+  m_EditorClassIdentifier: ProcGen.Runtime::ProcGen.ModuleSet
+  version: 1
+  startModule: {fileID: 11400000, guid: f1cd5c28011fe004e8aa8412e83a081b, type: 2}
+  modules:
+  - {fileID: 11400000, guid: 1b6494579ebea0945a71935809514852, type: 2}
+  - {fileID: 11400000, guid: ad7b43266b4507c4ab5e0f31e03ddc0a, type: 2}
+  - {fileID: 11400000, guid: 1ea95a86956ed3f4dad5a9e55796abe0, type: 2}
+  - {fileID: 11400000, guid: 15611b7806319ec45845d7e5915015e7, type: 2}
+  - {fileID: 11400000, guid: 6db25caa329f8bf4e871d1bed4fd7130, type: 2}
+  - {fileID: 11400000, guid: 6499b20342dc99840880bfb23f0db1fa, type: 2}
+  - {fileID: 11400000, guid: d61b1f1e731b3ef4598b271b8f4acd02, type: 2}
+  - {fileID: 11400000, guid: 9cbbbe60c5910b0459a6d0ff66e7e476, type: 2}
+  - {fileID: 11400000, guid: 227ddbb3fc10ca4448dd7cd6c8bea604, type: 2}
+  - {fileID: 11400000, guid: 47cc1e2724e5ba349b7511cf86b14cc4, type: 2}
+  doorPrefab: {fileID: 114067966645904994, guid: 270390bc2eb62c54b9af0c56cdf9dabd, type: 3}
+  plugPrefab: {fileID: 139408370927929191, guid: 1fb53e8bd4ee7d24a909c6fa123fb135, type: 3}

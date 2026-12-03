@@ -16,8 +16,8 @@ using UnityEngine.Rendering;
 /// </summary>
 public static class ProjectSetup
 {
-    const string Root = "Assets/ProcGen";
-    const string SetPath = Root + "/MS_Greybox.asset";
+    internal const string Root = "Assets/ProcGen";
+    internal const string SetPath = Root + "/MS_Greybox.asset";
     const string ScenePath = "Assets/Scenes/Tests Procedural Maps.unity";
 
     const float H = 3.6f;      // altura libre (suelo a techo)
@@ -45,7 +45,11 @@ public static class ProjectSetup
     }
 
     [MenuItem("Tools/ProcGen/2. Test de semillas (determinismo)")]
-    public static void SeedTestMenu() => RunSeedTest(300);
+    public static void SeedTestMenu()
+    {
+        RunSeedTest(300);
+        RunRoomCountTest(100);
+    }
 
     /// <summary>Para línea de comandos: -executeMethod ProjectSetup.BatchSetupAndTest [-rebuildParts]</summary>
     public static void BatchSetupAndTest()
@@ -59,8 +63,9 @@ public static class ProjectSetup
             DoorSetup.CreateParts(rebuildParts);
             HazardSetup.CreateParts(rebuildParts);
             SetupScene();
-            ok = RunSeedTest(300) & MultiFloorTest.Run(300) & TestBuildInScene() & TorchSetup.TestInScene(ScenePath)
-                 & DoorSetup.TestInScene(ScenePath) & HazardSetup.TestInScene(ScenePath) & MapSetup.TestInScene(ScenePath);
+            ok = RunSeedTest(300) & RunRoomCountTest(100) & MultiFloorTest.Run(300) & TestBuildInScene() & TorchSetup.TestInScene(ScenePath)
+                 & DoorSetup.TestInScene(ScenePath) & HazardSetup.TestInScene(ScenePath) & MapSetup.TestInScene(ScenePath)
+                 & StairsSetup.TestInScene(ScenePath);
         }
         catch (System.Exception e) { Debug.LogException(e); ok = false; }
         Debug.Log(ok ? "[Setup] BATCH OK" : "[Setup] BATCH FALLÓ");
@@ -253,11 +258,13 @@ public static class ProjectSetup
         t.gameObject.AddComponent<Connector>().type = ConnectorType.Normal;
     }
 
-    static void Slot(Transform module, string name, Vector3 pos, SlotType type)
+    internal static PlacementSlot Slot(Transform module, string name, Vector3 pos, SlotType type)
     {
         var t = Child(module, name);
         t.localPosition = pos;
-        t.gameObject.AddComponent<PlacementSlot>().type = type;
+        var slot = t.gameObject.AddComponent<PlacementSlot>();
+        slot.type = type;
+        return slot;
     }
 
     // ------------------------------------------------------------------ piezas
@@ -285,7 +292,7 @@ public static class ProjectSetup
 
     // ------------------------------------------------------------------ guardar assets
 
-    static ModuleDefinition SaveModule(GameObject go, string[] tags, float weight, int maxCount, int minDist, string[] forbidden)
+    internal static ModuleDefinition SaveModule(GameObject go, string[] tags, float weight, int maxCount, int minDist, string[] forbidden)
     {
         var mod = go.AddComponent<Module>();
         mod.cells = ModuleTools.BakeCells(mod);
@@ -415,6 +422,34 @@ public static class ProjectSetup
 
         string msg = $"[Test] {count} semillas · fallos {fails} · módulos min {min} / media {total / Mathf.Max(1, count - fails)} / max {max} · " +
                      $"salas media {rooms / Mathf.Max(1, count - fails)} · reintentos {retries}";
+        if (fails == 0) Debug.Log(msg); else Debug.LogError(msg);
+        return fails == 0;
+    }
+
+    /// <summary>Pide un número de habitaciones (targetRooms) y comprueba que salen justo esas, sin errores y siempre iguales.</summary>
+    public static bool RunRoomCountTest(int seeds)
+    {
+        var set = AssetDatabase.LoadAssetAtPath<ModuleSet>(SetPath);
+        if (set == null) { Debug.LogError("[Test] No existe " + SetPath + ". Ejecuta primero el paso 1."); return false; }
+
+        var defs = set.GetAll();
+        int fails = 0;
+        foreach (int rooms in new[] { 5, 15, 30, 60 })
+        {
+            var s = new GenerationSettings { targetRooms = rooms };
+            var shapes = LayoutGenerator.BuildShapes(set, s.corridorTag);
+            for (int seed = 1; seed <= seeds; seed++)
+            {
+                var a = LayoutGenerator.Generate(shapes, s, seed, set.version);
+                var b = LayoutGenerator.Generate(shapes, s, seed, set.version);
+                int got = a.modules.Count(m => defs[m.def].HasTag(s.roomTag));
+                string err = Check(a, shapes);
+                if (err == null && got != rooms) err = $"salen {got} habitaciones";
+                if (err == null && a.ComputeHash(defs) != b.ComputeHash(defs)) err = "no es determinista";
+                if (err != null && ++fails <= 10) Debug.LogError($"[Test] {rooms} habitaciones, semilla {seed}: {err}");
+            }
+        }
+        string msg = $"[Test] Número de habitaciones (5, 15, 30 y 60): {seeds} semillas de cada · fallos {fails}";
         if (fails == 0) Debug.Log(msg); else Debug.LogError(msg);
         return fails == 0;
     }
@@ -684,7 +719,7 @@ public static class ProjectSetup
 
     static string DirName(Vector2Int d) => d == N ? "N" : d == S ? "S" : d == E ? "E" : "W";
 
-    static Transform Child(Transform parent, string name)
+    internal static Transform Child(Transform parent, string name)
     {
         var t = new GameObject(name).transform;
         t.SetParent(parent, false);
@@ -695,7 +730,7 @@ public static class ProjectSetup
     /// Caja de ProBuilder (editable). Los vértices van en el espacio del módulo (transform en 0), así las UV
     /// de ProBuilder (1 UV = 1 m) cuadran con la rejilla del módulo y la textura marca metros reales.
     /// </summary>
-    static GameObject Box(Transform parent, string name, Vector3 center, Vector3 size, Material mat)
+    internal static GameObject Box(Transform parent, string name, Vector3 center, Vector3 size, Material mat)
     {
         var pb = ShapeGenerator.GenerateCube(PivotLocation.Center, size);
         var go = pb.gameObject;

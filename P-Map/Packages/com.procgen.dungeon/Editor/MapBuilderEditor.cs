@@ -12,6 +12,7 @@ namespace ProcGen.EditorTools
             var b = (MapBuilder)target;
 
             EditorGUILayout.Space();
+            if (GUILayout.Button("Abrir el generador de mapas (con vista previa)")) MapGeneratorWindow.Open();
             EditorGUILayout.BeginHorizontal();
             if (GUILayout.Button("Generar")) Run(b, b.seed);
             if (GUILayout.Button("Semilla nueva + Generar")) Run(b, MapBuilder.NewSeed());
@@ -36,10 +37,10 @@ namespace ProcGen.EditorTools
             EditorGUILayout.HelpBox(text, l.valid ? MessageType.Info : MessageType.Error);
         }
 
-        static void Run(MapBuilder b, int seed)
+        internal static void Run(MapBuilder b, int seed, bool structureOnly = false)
         {
             Undo.RecordObject(b, "Generar mapa");
-            b.Generate(seed);
+            b.Generate(seed, structureOnly);
             EditorUtility.SetDirty(b);
             if (!Application.isPlaying) UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(b.gameObject.scene);
         }

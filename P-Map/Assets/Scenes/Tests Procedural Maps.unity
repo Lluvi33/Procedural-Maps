@@ -356,7 +356,7 @@ MonoBehaviour:
   settings:
     targetModules: 40
     minModules: 15
-    floors: 1
+    floors: 2
     connectLoops: 1
     pruneDeadEndCorridors: 1
     corridorTag: Corridor

@@ -28,6 +28,14 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
   - `PcgRandom`: PCG32, el único RNG de la generación. `PcgRandom.Mix(seed, n)` da semillas derivadas.
   - `ModuleSet`: catálogo (startModule + modules, doorPrefab, plugPrefab, `version`). `GetAll()` da una lista estable con el inicial en el índice 0.
   - `LayoutGenerator.Generate(set, settings, seed)` → `Layout` (solo datos: módulos, links, plugs; `ComputeHash` para comparar host y clientes). Pasos: crece desde el inicial eligiendo huecos abiertos al azar → reglas (tags, forbidden, minDistance por saltos de grafo, maxCount, pisos) → `connectLoops` une huecos enfrentados → `pruneDeadEndCorridors` → huecos sin usar = tapón. Si sale por debajo de `minModules`, reintenta con semilla derivada (`attempt`).
+    - Tamaño por habitaciones (2026-12-03): `targetRooms` > 0 = número exacto de salas (tag `roomTag`), contando la inicial; entonces `targetModules` y `minModules` no se usan. Con 0 (por defecto) funciona como antes.
+    - `corridorPercent` multiplica el peso de los pasillos (100 = normal). Con los valores por defecto, las semillas dan los mismos mapas que antes (comprobado en 1500).
+    - Online: los ajustes (`targetRooms`, `corridorPercent`...) deben ser iguales en host y clientes. Si cambian por partida, hay que enviarlos junto a la semilla.
+    - Reparto entre pisos (2026-12-03), solo con `floors` > 1 y módulos que cambien de piso (`ModuleShape.ChangesFloor`):
+      - ningún piso se queda sin habitaciones; con `targetRooms`, cada uno tiene al menos la mitad de las que le tocan (`FloorsOk`, si no se reintenta);
+      - cada piso admite como mucho un 25 % más de lo que le toca, así que al llenarse hay que subir;
+      - mientras quede un piso vacío, las escaleras pesan ×4 (`SeekFloorBoost`). `corridorPercent` no les afecta.
+      - Los módulos más altos que `floors` ni se sortean: los mapas de un piso son los mismos que antes de las escaleras (comprobado en 1000).
     - Varios pisos: se crece solo hacia abajo por los agujeros (nunca desde un DropLanding). Los links DropDown→DropLanding son `oneWay` (A = lado del DropDown). `Validate()` marca `layout.valid` si todo es alcanzable desde el inicio y, con `requireReturnPath`, si desde todo se puede volver. Los inválidos se reintentan. Hay una sobrecarga `Generate(shapes, settings, seed, version)` para tests sin prefabs.
   - `Populator.Plan(layout, shapes, PopulationSettings)` → `PopulationPlan` (solo datos, determinista):
     - spawns = slots Spawn del módulo 0;
@@ -35,10 +43,13 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
     - loot = slots Loot al azar (máximo N por módulo);
     - enemigos = slots Enemy a ≥ `minEnemyDistance` saltos (si no hay, pivote de salas lejanas).
     - Los objetos dinámicos los creará el host (online). `SlotRef.slot = -1` es el pivote del módulo.
-  - `MapBuilder` (MonoBehaviour): `Generate(seed)` instancia los módulos bajo el hijo `Map`, pone un marco de puerta en cada link y un tapón en cada plug (`verticalPlugPrefab` para los verticales), hornea el NavMesh (`NavMeshSurface`, colliders), calcula el plan de poblado y coloca al `player` en el spawn. Expone el evento `Generated`, `GetSpawnPoint(i)`, `SlotTransform(SlotRef)`, `ModuleIndexAt(worldPos)` y gizmos del plan.
+  - `MapBuilder` (MonoBehaviour): `Generate(seed, structureOnly = false)` (con `structureOnly` no lanza `Generated`: sin antorchas, puertas ni barriles) instancia los módulos bajo el hijo `Map`, pone un marco de puerta en cada link y un tapón en cada plug (`verticalPlugPrefab` para los verticales), hornea el NavMesh (`NavMeshSurface`, colliders), calcula el plan de poblado y coloca al `player` en el spawn. Expone el evento `Generated`, `GetSpawnPoint(i)`, `SlotTransform(SlotRef)`, `ModuleIndexAt(worldPos)` y gizmos del plan.
   - `MapCulling` (en el GameObject del MapBuilder): cada 0,15 s calcula la distancia recorriendo puertas (Dijkstra) desde la cámara y apaga renderers y luces de los módulos a más de `viewDistance` (32 m). Los colliders y el NavMesh no se tocan. Pone niebla lineal oscura que termina en esa distancia y la cámara en color sólido. Recoge los renderers de cada módulo un frame después de `Generated`, así incluye antorchas y puertas.
   - `SlotType.Torch` añadido (siempre al final del enum).
 - Editor:
+  - **Generador de mapas** (`MapGeneratorWindow`, menú Tools → ProcGen → Generador de mapas, o el botón del inspector de `MapBuilder`): herramienta para probar la estructura (2026-12-03).
+    - Edita directamente los ajustes y la semilla del `MapBuilder` de la escena (no tiene copia propia): lo que se ve es lo que saldrá en Play, si se guarda la escena.
+    - Vista previa inmediata del plano, solo con datos (`LayoutPreview.Draw`; las escaleras son los peldaños azules), medidas (`LayoutStats`: también habitaciones por piso y escaleras), «Probar 100 semillas» y «Construir en la escena» (solo estructura y techos ocultos en la vista Scene, opcionales).
   - Inspector de `Module`: botones Bake cells y Validate. Avisa también de los slots Torch que no miran en horizontal.
   - Inspector de `MapBuilder`: botones Generar, Semilla nueva y Borrar, y un resumen (validez, pisos, bajadas, plan de poblado; en rojo si no es válido).
   - Menú Tools → ProcGen → Validar todos los módulos: revisa también cada ModuleSet (inicial con Spawn, puerta y tapón).
@@ -48,6 +59,12 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
 
 ## Contenido del juego (`Assets/`)
 - **LOS MÓDULOS LOS HACE EL USUARIO** (desde el 2026-12-01). No crear ni modificar módulos, definiciones, ModuleSet ni sus materiales. Ya ha editado `Room_Start` (textura de piedra) y `Room_Long`.
+  - Excepción: `Corridor_Stairs` se creó porque lo pidió él (2026-12-03). Desde entonces es suyo como los demás: `StairsSetup` no lo toca si ya existe.
+- Escalera `Corridor_Stairs` (creada por `Assets/Game/Editor/StairsSetup.cs`, menú Tools → ProcGen → 4, solo si no existe):
+  - Celdas (0,0,0) (0,0,1) (0,1,1) (0,1,2). Se entra por el sur abajo y se sale por el norte un piso más arriba, con conectores Normal (lleva puertas como cualquier pasillo).
+  - Tags Corridor y Stairs, peso 0,6, minDistance 6, `forbiddenNeighborTags` Stairs. Materiales de los pasillos y 2 slots Torch.
+  - 20 peldaños de 20 × 25 cm solo visuales; se pisa una rampa invisible de 38,7° (`StairLength` 5). Más larga no cabe: falta altura bajo el techo de la entrada.
+  - `StairsSetup.TestInScene`: 700 mapas de 2 y 3 pisos, NavMesh hasta todas las habitaciones, subir y bajar andando y corriendo sin saltitos, y sitio para abrir una puerta en cada extremo.
 - `Assets/Game/Scripts`: `FirstPersonController` (propio, con Input System: WASD, Shift, Espacio, ratón, Esc) y `MapDebugHud` (F5 mapa nuevo, F6 repetir la semilla, F1 ocultar; muestra antorchas encendidas y módulos visibles).
 - Documento de diseño del juego: "Dungeon Looter.docx" (en Descargas del usuario). Mecánicas del mapa acordadas, por orden:
   1. bases (fuego, coger/lanzar, vida y daño) + antorcha como objeto — HECHO (2026-12-02);
@@ -119,7 +136,8 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
     - salas = celdas enteras; pasillos = 2 m de ancho (centro + brazos hacia sus salidas);
     - huecos de puerta de 2 m; hacia lo no explorado se ve un trozo abierto;
     - paredes = borde entre módulos distintos o con la nada, salvo en los huecos;
-    - huecos pequeños (≤ 2×2 m) totalmente encerrados = roca maciza.
+    - huecos pequeños (≤ 2×2 m) totalmente encerrados = roca maciza;
+    - escaleras = peldaños que se estrechan hacia arriba (`PaintStairs`), en las dos plantas.
   - Ventana: centrada, el 65 % del alto de la pantalla (`screenFraction`), para que sobre espacio alrededor.
     - Escala fija: caben `metersVisible` = 44 m de alto.
     - En cada eje: si el dibujo cabe, se centra; si no, la vista sigue al jugador (suavizado) sin pasar del borde del dibujo.
@@ -140,7 +158,7 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
     - Mantén clic derecho para sujetar; rueda para acercar o alejar; clic izquierdo lanza; soltar el clic derecho lo deja caer.
     - Lo pesado va más lento (`comfortableMass` 5 kg, `maxMass` 60 kg). Se suelta si se atasca a más de 1,6 m del punto de agarre.
     - Un `Grabbable` que choca a más de 6 m/s daña la `Health` de lo que golpea y lo empuja; no daña durante 0,4 s a quien lo lanzó.
-- `FirstPersonController`: se puede empujar (`IPushable`) y expone `Velocity`. Si su `Health` muere, deja de moverse y la cámara cae al suelo (hasta que haya fantasmas). `MapDebugHud` revive al jugador con F5/F6 y muestra la vida.
+- `FirstPersonController`: se puede empujar (`IPushable`) y expone `Velocity`. Al bajar rampas y escaleras se pega al suelo (`SlopeStick`), sin cambiar la caída desde un borde. Si su `Health` muere, deja de moverse y la cámara cae al suelo (hasta que haya fantasmas). `MapDebugHud` revive al jugador con F5/F6 y muestra la vida.
 - `Assets/Game/Scripts/Torches`: sistema de antorchas.
   - `WallTorch`: antorcha de pared; el fuego es su `Flammable` (radio 0,5, 0,3 s). Tiene `IsLit`, `SetLit`, `Fire`, `Flame`, `Id` estable y lista `All`.
   - `TorchItem` (prefab `PG_Torch`: Rigidbody 1 kg + CapsuleCollider + Flammable + Grabbable): estados World / Held / Stored.
@@ -189,12 +207,13 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
   - La escena se prepara sin borrar nada: reutiliza MapBuilder y Player y añade lo que falte (TorchPlacer, MapCulling, HandTorch).
   - Menú Tools → ProcGen:
     - 1: preparar;
-    - 2: test de 300 semillas (determinismo, solapes, conectores, alcanzabilidad);
-    - 3: capturas en `P-Map/Screenshots`, incluidas antorchas encendidas y apagadas.
+    - 2: test de 300 semillas (determinismo, solapes, conectores, alcanzabilidad) y `RunRoomCountTest` (salen justo las habitaciones pedidas: 5, 15, 30 y 60);
+    - 3: capturas en `P-Map/Screenshots`, incluidas antorchas encendidas y apagadas;
+    - 4: crear el módulo de escalera si no existe.
   - Desde línea de comandos:
     - `-executeMethod ProjectSetup.BatchSetupAndTest [-rebuildParts]` (con `-nographics`). Ejecuta el test de semillas, `MultiFloorTest` (formas sintéticas de 2 pisos con escalera y agujero), el test de escena y `TorchSetup.TestInScene` (antorchas deterministas, encendido por cercanía y culling).
     - `ProjectSetup.BatchCapture -shotDir <dir> -seed <n>` (sin `-nographics`).
-- `Assets/ProcGen/`: materiales, `Prefabs/Modules` (Room_Start 2×2 con 4 spawns, Room_Small 1×1 (rara), Room_Large 2×2, Room_Hall 3×3, Room_Wide 3×2, Room_L, Room_Long 1×3, Corridor_Straight / Corner / T / Cross), `Prefabs/Parts` (PG_DoorFrame, PG_Plug), `Definitions` (MD_*), `MS_Greybox.asset`.
+- `Assets/ProcGen/`: materiales, `Prefabs/Modules` (Room_Start 2×2 con 4 spawns, Room_Small 1×1 (rara), Room_Large 2×2, Room_Hall 3×3, Room_Wide 3×2, Room_L, Room_Long 1×3, Corridor_Straight / Corner / T / Cross / Stairs), `Prefabs/Parts` (PG_DoorFrame, PG_Plug), `Definitions` (MD_*), `MS_Greybox.asset`.
   - Reglas actuales: las salas tienen `forbiddenNeighborTags = Room`, así que solo se unen mediante pasillos. Las salas grandes llevan minDistance 3-4.
   - Sensación de agobio (2026-12-01): se bajó el peso de la sala 1×1, se añadieron Hall y Wide y se subió la luz (ambiente 0,58; luz de sala 3,5). El FOV es de 75° vertical (≈106° horizontal) y no era la causa.
 - ProBuilder 6.0.9: todas las piezas grey-box son `ProBuilderMesh` (cajas con los vértices en el espacio del módulo y BoxCollider), así que se pueden editar con ProBuilder.
@@ -231,7 +250,7 @@ La información sobre cómo será el online está en el chat "Sistema online bas
 3. ~~First person controller.~~ Hecho: controlador propio (Starter Assets no hace falta).
 4. ~~Generador de layout con botón Generate y semilla.~~ Hecho, determinista y con test.
 5. ~~Puertas y tapones automáticos.~~ Hecho: marco fijo + `DoorPlacer` (batientes y guillotinas). Falta su estado en red.
-6. ~~Varios pisos (código)~~: hecho, con sentido único, validación dirigida y `verticalPlugPrefab`. Faltan los módulos de escalera y agujero (los hace el usuario) y poner `floors` = 2-3 en el MapBuilder.
+6. ~~Varios pisos (código)~~: hecho, con sentido único, validación dirigida y `verticalPlugPrefab`. Escalera hecha y la escena de prueba con `floors` = 2 (2026-12-03). Faltan los módulos de agujero (solo bajada).
 7. Poblado: el plan de datos está hecho. Falta crear los objetos (loot, salida, enemigos) desde el host.
 8. Gameplay básico y primeras mecánicas: hechos antorchas, fuego, coger/lanzar, vida/daño, antorcha como objeto y braseros. Siguiente: barril de pólvora, después cuerda + guillotina/jaula y placas de presión. Falta el estado en red (`Flammable.IgniteRequest`, `Health.DamageRequest`, objetos físicos simulados por el host) y ajustar valores jugando.
 9. ~~Culling + niebla.~~ Hecho (`MapCulling`).

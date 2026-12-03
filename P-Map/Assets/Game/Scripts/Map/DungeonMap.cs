@@ -214,7 +214,9 @@ public class DungeonMap : MonoBehaviour
                 Fill(ctr.x - 1f, ctr.z - 1f, ctr.x + 1f, ctr.z + 1f, m, false);
                 foreach (var d in Dirs)
                 {
-                    bool open = (_owner.TryGetValue(g + d, out int n) && n == m) || _doorEdges.Contains((g, d));
+                    bool Mine(Vector3Int q) => _owner.TryGetValue(q, out int n) && n == m;
+                    // En una escalera, también hacia donde sigue en la otra planta: los peldaños llenan la celda.
+                    bool open = Mine(g + d) || Mine(g + d + Vector3Int.up) || Mine(g + d + Vector3Int.down) || _doorEdges.Contains((g, d));
                     if (!open) continue;
                     if (d.x != 0) Fill(ctr.x + d.x * 1f, ctr.z - 1f, ctr.x + d.x * hc, ctr.z + 1f, m, false);
                     else Fill(ctr.x - 1f, ctr.z + d.z * 1f, ctr.x + 1f, ctr.z + d.z * hc, m, false);
@@ -266,8 +268,57 @@ public class DungeonMap : MonoBehaviour
                     return !(door[i] && door[q]);                   // dentro del hueco de puerta no hay pared
                 }
             }
+        PaintStairs(floor, px, w, h);
         tex.SetPixels32(px);
         tex.Apply(false);
+    }
+
+    /// <summary>
+    /// Peldaños en las escaleras descubiertas: rayas a lo ancho que se acortan hacia arriba (el lado estrecho es el que sube).
+    /// Son las celdas que un módulo ocupa a la vez en esta planta y en la de arriba o la de abajo.
+    /// </summary>
+    void PaintStairs(int floor, Color32[] px, int w, int h)
+    {
+        var layout = Builder.CurrentLayout;
+        for (int m = 0; m < layout.modules.Count; m++)
+        {
+            var pm = layout.modules[m];
+            var shape = Builder.Shapes[pm.def];
+            if (!IsVisited(m) || shape.Floors < 2) continue;
+
+            // Hacia dónde sube: de las celdas más bajas a las más altas.
+            int minY = int.MaxValue, maxY = int.MinValue;
+            foreach (var c in shape.cells) { minY = Mathf.Min(minY, c.y); maxY = Mathf.Max(maxY, c.y); }
+            Vector3 low = Vector3.zero, high = Vector3.zero;
+            int nLow = 0, nHigh = 0;
+            foreach (var c in shape.cells)
+            {
+                if (c.y == minY) { low += ProcGrid.Rotate(c, pm.rot); nLow++; }
+                if (c.y == maxY) { high += ProcGrid.Rotate(c, pm.rot); nHigh++; }
+            }
+            var up = high / nHigh - low / nLow;
+            bool alongX = Mathf.Abs(up.x) > Mathf.Abs(up.z);
+            float sign = (alongX ? up.x : up.z) < 0f ? -1f : 1f;
+
+            foreach (var c in shape.cells)
+            {
+                var g = pm.cell + ProcGrid.Rotate(c, pm.rot);
+                bool run = _owner.TryGetValue(g + Vector3Int.up, out int o) && o == m || _owner.TryGetValue(g + Vector3Int.down, out o) && o == m;
+                if (g.y != floor || !run) continue;
+                var ctr = ProcGrid.CellToLocal(g);
+                for (int i = 0; i < 6; i++)
+                {
+                    float t = (i + 0.5f) / 6f, along = (t - 0.5f) * ProcGrid.CellSize * sign;
+                    float half = Mathf.Lerp(0.8f, 0.25f, t) * (shape.isCorridor ? 1f : 1.8f);
+                    var mid = ctr + (alongX ? new Vector3(along, 0f, 0f) : new Vector3(0f, 0f, along));
+                    var ext = alongX ? new Vector3(0.08f, 0f, half) : new Vector3(half, 0f, 0.08f);
+                    Vector2 p0 = ToPixel(mid - ext), p1 = ToPixel(mid + ext);
+                    for (int y = Mathf.Max(0, Mathf.RoundToInt(p0.y)); y < Mathf.Min(h, Mathf.RoundToInt(p1.y)); y++)
+                        for (int x = Mathf.Max(0, Mathf.RoundToInt(p0.x)); x < Mathf.Min(w, Mathf.RoundToInt(p1.x)); x++)
+                            px[y * w + x] = wallInk;
+                }
+            }
+        }
     }
 
     /// <summary>

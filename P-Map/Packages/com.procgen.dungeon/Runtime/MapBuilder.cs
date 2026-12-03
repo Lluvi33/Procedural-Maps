@@ -51,7 +51,8 @@ namespace ProcGen
         /// <summary>Semilla nueva para el host. No forma parte de la generación (que es determinista).</summary>
         public static int NewSeed() => new System.Random().Next(1, int.MaxValue);
 
-        public void Generate(int newSeed)
+        /// <param name="structureOnly">Solo salas y pasillos: no avisa con Generated, así que no se ponen antorchas, puertas ni barriles.</param>
+        public void Generate(int newSeed, bool structureOnly = false)
         {
             seed = newSeed;
             Clear();
@@ -70,7 +71,7 @@ namespace ProcGen
                       $"{CurrentLayout.plugs.Count} tapones, intento {CurrentLayout.attempt}, válido {CurrentLayout.valid}, " +
                       $"hash {CurrentHash:X8}. Salidas {CurrentPopulation.escapes.Count}, loot {CurrentPopulation.loot.Count}, " +
                       $"enemigos {CurrentPopulation.enemies.Count}.", this);
-            Generated?.Invoke(this);
+            if (!structureOnly) Generated?.Invoke(this);
         }
 
         public void Clear()

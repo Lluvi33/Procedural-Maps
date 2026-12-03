@@ -91,7 +91,8 @@ public class FirstPersonController : MonoBehaviour, IPushable
         float speed = kb.leftShiftKey.isPressed ? runSpeed : walkSpeed;
         Vector3 move = (transform.right * input.x + transform.forward * input.y) * speed;
 
-        if (_cc.isGrounded)
+        bool grounded = _cc.isGrounded;
+        if (grounded)
         {
             if (_verticalSpeed < 0f) _verticalSpeed = -2f;
             if (!dead && kb.spaceKey.wasPressedThisFrame) _verticalSpeed = Mathf.Sqrt(jumpHeight * -2f * gravity);
@@ -99,12 +100,18 @@ public class FirstPersonController : MonoBehaviour, IPushable
         _verticalSpeed += gravity * Time.deltaTime;
 
         move += _push;
-        _push = Vector3.MoveTowards(_push, Vector3.zero, pushDrag * (_cc.isGrounded ? 1f : 0.3f) * Time.deltaTime * Mathf.Max(1f, _push.magnitude));
+        _push = Vector3.MoveTowards(_push, Vector3.zero, pushDrag * (grounded ? 1f : 0.3f) * Time.deltaTime * Mathf.Max(1f, _push.magnitude));
         move.y = _verticalSpeed;
 
         Velocity = move;
+        // Pegado al suelo al bajar escaleras y rampas (si no, baja a saltitos y no responde al salto).
+        if (grounded && _verticalSpeed <= 0f) move.y -= SlopeStick(move, _cc.slopeLimit);
         if (_cc.enabled) _cc.Move(move * Time.deltaTime);
     }
+
+    /// <summary>Velocidad hacia abajo que hace falta para no despegarse de la rampa más empinada que se puede pisar.</summary>
+    public static float SlopeStick(Vector3 move, float slopeLimit) =>
+        new Vector2(move.x, move.z).magnitude * Mathf.Tan(slopeLimit * Mathf.Deg2Rad);
 
     static void SetCursorLocked(bool locked)
     {

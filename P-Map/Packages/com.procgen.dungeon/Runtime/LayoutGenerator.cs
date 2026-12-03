@@ -7,17 +7,22 @@ namespace ProcGen
     [Serializable]
     public class GenerationSettings
     {
-        [Tooltip("Módulos que intenta colocar (salas + pasillos).")]
+        [Tooltip("Habitaciones que debe tener el mapa, contando la inicial. 0 = sin número fijo (mandan targetModules y minModules).")]
+        [Min(0)] public int targetRooms = 0;
+        [Tooltip("Cantidad de pasillos. 100 = normal; menos = habitaciones más juntas; más = recorridos más largos.")]
+        [Range(25, 300)] public int corridorPercent = 100;
+        [Tooltip("Módulos que intenta colocar (salas + pasillos). Solo si targetRooms = 0.")]
         [Min(1)] public int targetModules = 40;
-        [Tooltip("Si sale un mapa con menos módulos, se reintenta con otra semilla derivada.")]
+        [Tooltip("Si sale un mapa con menos módulos, se reintenta con otra semilla derivada. Solo si targetRooms = 0.")]
         [Min(1)] public int minModules = 15;
-        [Tooltip("Pisos disponibles (0 .. floors-1).")]
+        [Tooltip("Pisos (0 .. floors-1). Con más de uno y módulos de escalera, todos tendrán habitaciones.")]
         [Min(1)] public int floors = 1;
         [Tooltip("Une huecos que quedan enfrentados para crear bucles.")]
         public bool connectLoops = true;
         [Tooltip("Quita pasillos que no llevan a ninguna parte.")]
         public bool pruneDeadEndCorridors = true;
         public string corridorTag = "Corridor";
+        public string roomTag = "Room";
         [Tooltip("Con agujeros (solo bajada): exige que desde cualquier módulo se pueda volver al inicio.")]
         public bool requireReturnPath = true;
         [Min(1)] public int maxAttempts = 20;
@@ -31,6 +36,28 @@ namespace ProcGen
         public ShapeConnector[] connectors;
         public ShapeSlot[] slots = new ShapeSlot[0];
         public bool isCorridor;
+
+        /// <summary>Pisos que ocupa de alto (una escalera, 2).</summary>
+        public int Floors
+        {
+            get
+            {
+                if (cells.Length == 0) return 1;
+                int min = cells[0].y, max = min;
+                foreach (var c in cells) { min = Mathf.Min(min, c.y); max = Mathf.Max(max, c.y); }
+                return max - min + 1;
+            }
+        }
+
+        /// <summary>Permite cambiar de piso: escalera, o conector vertical.</summary>
+        public bool ChangesFloor
+        {
+            get
+            {
+                foreach (var c in connectors) if (c.dir.y != 0) return true;
+                return Floors > 1;
+            }
+        }
     }
 
     public struct ShapeSlot
@@ -104,8 +131,8 @@ namespace ProcGen
             return Generate(BuildShapes(set, s.corridorTag), s, seed, set.version);
         }
 
-        /// <summary>Versión con formas ya preparadas (la usan los tests; shapes[0] = módulo inicial).</summary>
-        public static Layout Generate(List<ModuleShape> shapes, GenerationSettings s, int seed, int version)
+        /// <summary>Versión con formas ya preparadas (la usan los tests y la ventana del generador; shapes[0] = módulo inicial).</summary>
+        public static Layout Generate(List<ModuleShape> shapes, GenerationSettings s, int seed, int version, bool warn = true)
         {
             foreach (var c in shapes[0].cells)
                 if (c.y < 0 || c.y >= s.floors)
@@ -113,6 +140,8 @@ namespace ProcGen
             if (shapes[0].connectors.Length == 0)
                 Debug.LogError("[ProcGen] El módulo inicial no tiene conectores: el mapa será solo esa sala.");
             Layout best = null;
+            int bestScore = 0;
+            int needed = s.targetRooms > 0 ? s.targetRooms : s.minModules;
             for (int attempt = 0; attempt < Mathf.Max(1, s.maxAttempts); attempt++)
             {
                 var st = new State(shapes, s);
@@ -121,15 +150,16 @@ namespace ProcGen
                 layout.seed = seed;
                 layout.version = version;
                 layout.attempt = attempt;
-                if (layout.valid && layout.modules.Count >= s.minModules) return layout;
-                if (best == null || Score(layout) > Score(best)) best = layout;
+                int size = s.targetRooms > 0 ? st.Rooms : layout.modules.Count;
+                bool floorsOk = st.FloorsOk();
+                if (layout.valid && size >= needed && floorsOk) return layout;
+                int score = (layout.valid ? 100000 : 0) + (floorsOk ? 50000 : 0) + size;
+                if (best == null || score > bestScore) { best = layout; bestScore = score; }
             }
-            Debug.LogWarning($"[ProcGen] Semilla {seed}: sin mapa ideal tras {s.maxAttempts} intentos " +
+            if (warn) Debug.LogWarning($"[ProcGen] Semilla {seed}: sin mapa ideal tras {s.maxAttempts} intentos " +
                              $"({best.modules.Count} módulos, válido: {best.valid}). Revisa módulos/reglas.");
             return best;
         }
-
-        static int Score(Layout l) => (l.valid ? 100000 : 0) + l.modules.Count;
 
         // ------------------------------------------------------------------
 
@@ -146,6 +176,8 @@ namespace ProcGen
 
         sealed class State
         {
+            const int SeekFloorBoost = 4;
+
             readonly List<ModuleShape> _shapes;
             readonly GenerationSettings _s;
             readonly List<Placed> _placed = new List<Placed>();
@@ -153,20 +185,66 @@ namespace ProcGen
             readonly Dictionary<Vector3Int, int> _cellOwner = new Dictionary<Vector3Int, int>();
             readonly List<(int m, int c)> _open = new List<(int, int)>();
             readonly int[] _counts;
+            readonly int[] _floorsTall;
+            readonly int[] _roomsOnFloor;
+            readonly int[] _sizeOnFloor;    // lo que se reparte entre pisos: habitaciones o, si no hay número fijo, módulos
+            readonly bool _multiFloor;      // hay más de un piso y módulos para cambiar de uno a otro
+            readonly int _minRoomsOnFloor, _maxSizeOnFloor;
             int _alive;
+
+            /// <summary>Habitaciones colocadas, contando la inicial. La limpieza final solo quita pasillos, así que no cambia.</summary>
+            public int Rooms { get; private set; }
 
             public State(List<ModuleShape> shapes, GenerationSettings s)
             {
                 _shapes = shapes;
                 _s = s;
                 _counts = new int[shapes.Count];
+                _floorsTall = new int[shapes.Count];
+                _roomsOnFloor = new int[s.floors];
+                _sizeOnFloor = new int[s.floors];
+                for (int i = 0; i < shapes.Count; i++)
+                {
+                    _floorsTall[i] = shapes[i].Floors;
+                    if (s.floors > 1 && shapes[i].ChangesFloor) _multiFloor = true;
+                }
+                _minRoomsOnFloor = Mathf.Max(1, s.targetRooms / (2 * s.floors));
+                _maxSizeOnFloor = int.MaxValue;
+                if (_multiFloor)
+                {
+                    // Cada piso admite como mucho un 25 % más de lo que le toca, y siempre dejando sitio para el mínimo de otro:
+                    // al llenarse, hay que subir o bajar.
+                    int size = s.targetRooms > 0 ? s.targetRooms : s.targetModules;
+                    int share = (size + s.floors - 1) / s.floors, min = Mathf.Max(1, size / (2 * s.floors));
+                    _maxSizeOnFloor = Mathf.Max(share, Mathf.Min((share * 5 + 3) / 4, (size - min) / (s.floors - 1)));
+                }
             }
+
+            /// <summary>Con varios pisos, ninguno se queda vacío: como mínimo, la mitad de las habitaciones que le tocan.</summary>
+            public bool FloorsOk()
+            {
+                if (!_multiFloor || (_s.targetRooms > 0 && _s.targetRooms < _s.floors)) return true;
+                foreach (int n in _roomsOnFloor) if (n < _minRoomsOnFloor) return false;
+                return true;
+            }
+
+            bool SomeFloorEmpty()
+            {
+                if (_multiFloor) foreach (int rooms in _roomsOnFloor) if (rooms == 0) return true;
+                return false;
+            }
+
+            bool CountsForFloor(int shape) =>
+                _s.targetRooms > 0 ? _shapes[shape].def.HasTag(_s.roomTag) : _floorsTall[shape] == 1;
 
             public void Run(PcgRandom rng)
             {
                 Place(0, Vector3Int.zero, 0);
 
-                while (_alive < _s.targetModules && _open.Count > 0)
+                // Por habitaciones, el tope de módulos es solo un seguro para no crecer sin fin.
+                int maxModules = _s.targetRooms > 0 ? 50 + _s.targetRooms * 20 : _s.targetModules;
+                // Sin número fijo, se alarga un poco si algún piso sigue sin habitaciones.
+                while ((_alive < maxModules || (_alive < maxModules * 2 && SomeFloorEmpty())) && _open.Count > 0 && (_s.targetRooms <= 0 || Rooms < _s.targetRooms))
                 {
                     int i = rng.Range(_open.Count);
                     var (m, c) = _open[i];
@@ -207,6 +285,12 @@ namespace ProcGen
                 _placed.Add(p);
                 _counts[shapeIdx]++;
                 _alive++;
+                if (shape.def.HasTag(_s.roomTag))
+                {
+                    Rooms++;
+                    if (pos.y >= 0 && pos.y < _s.floors) _roomsOnFloor[pos.y]++;
+                }
+                if (pos.y >= 0 && pos.y < _s.floors && CountsForFloor(shapeIdx)) _sizeOnFloor[pos.y]++;
                 return idx;
             }
 
@@ -237,6 +321,9 @@ namespace ProcGen
                 if (type == ConnectorType.DropLanding) return false;   // se crece solo hacia abajo: lo de arriba no sería alcanzable
                 if (_occupied.Contains(a + d)) return false;   // lo verá ConnectLoops
 
+                // Mientras quede algún piso sin habitaciones, lo que cambia de piso sale más.
+                bool seekFloor = SomeFloorEmpty();
+
                 // Candidatos en orden aleatorio ponderado (pesos enteros).
                 var cand = new List<int>();
                 var weights = new List<int>();
@@ -244,7 +331,10 @@ namespace ProcGen
                 {
                     var def = _shapes[i].def;
                     int w = Mathf.RoundToInt(def.weight * 1000f);
+                    if (_floorsTall[i] > 1) { if (seekFloor) w *= SeekFloorBoost; }
+                    else if (_shapes[i].isCorridor) w = w * _s.corridorPercent / 100;
                     if (w <= 0 || _shapes[i].connectors.Length == 0) continue;
+                    if (_floorsTall[i] > _s.floors) continue;   // con un solo piso, las escaleras ni se sortean: no cambian los mapas
                     if (def.maxCount >= 0 && _counts[i] >= def.maxCount) continue;
                     cand.Add(i);
                     weights.Add(w);
@@ -273,7 +363,7 @@ namespace ProcGen
                             int rot = (r0 + kr) % 4;
                             if (ProcGrid.Rotate(sc.dir, rot) != -d) continue;
                             var pos = a + d - ProcGrid.Rotate(sc.owner, rot);
-                            if (!Fits(shape, pos, rot)) continue;
+                            if (!Fits(si, pos, rot)) continue;
                             if (!RulesOk(m, c, si, ci)) continue;
                             int idx = Place(si, pos, rot);
                             Link(m, c, idx, ci);
@@ -284,9 +374,11 @@ namespace ProcGen
                 return false;
             }
 
-            bool Fits(ModuleShape shape, Vector3Int pos, int rot)
+            bool Fits(int shapeIdx, Vector3Int pos, int rot)
             {
+                var shape = _shapes[shapeIdx];
                 if (!shape.def.IsFloorAllowed(pos.y)) return false;
+                if (pos.y >= 0 && pos.y < _s.floors && _sizeOnFloor[pos.y] >= _maxSizeOnFloor && CountsForFloor(shapeIdx)) return false;
                 foreach (var cell in shape.cells)
                 {
                     var w = pos + ProcGrid.Rotate(cell, rot);

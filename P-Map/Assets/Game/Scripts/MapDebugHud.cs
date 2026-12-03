@@ -12,11 +12,23 @@ public class MapDebugHud : MonoBehaviour
     MapCulling _culling;
     GUIStyle _style;
 
+    Health _playerHealth;
+
     void Awake()
     {
         _builder = GetComponent<MapBuilder>();
         _placer = GetComponent<TorchPlacer>();
         _culling = GetComponent<MapCulling>();
+        if (_builder.player != null) _playerHealth = _builder.player.GetComponent<Health>();
+    }
+
+    void OnEnable() => _builder.Generated += OnGenerated;
+    void OnDisable() => _builder.Generated -= OnGenerated;
+
+    /// <summary>Mapa nuevo = expedición nueva: el jugador revive (para pruebas).</summary>
+    void OnGenerated(MapBuilder b)
+    {
+        if (_playerHealth != null && Application.isPlaying) _playerHealth.Revive();
     }
 
     void Update()
@@ -46,8 +58,11 @@ public class MapDebugHud : MonoBehaviour
             info += $"  ·  antorchas {lit}/{_placer.Torches.Count}";
         }
         if (_culling != null && _culling.isActiveAndEnabled && _culling.cullingEnabled) info += $"  ·  visibles {_culling.VisibleCount}";
-        Shadowed(new Rect(10, 10, 1000, 22), info);
-        Shadowed(new Rect(10, 30, 1000, 22), "F5 mapa nuevo · F6 repetir semilla · F1 ocultar · Esc soltar ratón · Mantén clic izq. para alzar la antorcha");
+        if (_playerHealth != null)
+            info += _playerHealth.IsDead ? "  ·  MUERTO (F5/F6 para revivir)" : $"  ·  vida {Mathf.CeilToInt(_playerHealth.Current)}/{Mathf.CeilToInt(_playerHealth.max)}";
+        Shadowed(new Rect(10, 10, 1200, 22), info);
+        Shadowed(new Rect(10, 30, 1200, 22), "Tab ver el mapa · F2 descubrirlo todo · F5 mapa nuevo · F6 repetir semilla · F1 ocultar · Esc soltar ratón");
+        Shadowed(new Rect(10, 50, 1200, 22), "Antorcha: clic izq. alzar · Q lanzar · G soltar · R guardar/sacar   |   E coger / abrir puertas (mantener en manivelas)   |   Objetos: clic der. agarrar (+ clic izq. lanzar)");
     }
 
     void Shadowed(Rect r, string text)

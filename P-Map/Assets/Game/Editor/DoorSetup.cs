@@ -1,0 +1,306 @@
+using System.Collections.Generic;
+using System.Linq;
+using ProcGen;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+/// <summary>Prefabs de puertas (batiente y guillotina), su colocación en la escena y su test. Son piezas, no módulos.</summary>
+public static class DoorSetup
+{
+    public const string SwingPath = "Assets/ProcGen/Prefabs/Parts/PG_SwingDoor.prefab";
+    public const string GuillotinePath = "Assets/ProcGen/Prefabs/Parts/PG_Guillotine.prefab";
+
+    // Hueco de puerta: 2 × 2,5 m; el marco (PG_DoorFrame) deja libre de x = -0,98 a 0,98 y hasta y = 2,48.
+    const float InnerHalfW = 0.98f;
+    const float InnerH = 2.48f;
+
+    public static void CreateParts(bool rebuild)
+    {
+        if (!rebuild && AssetDatabase.LoadAssetAtPath<GameObject>(SwingPath) != null && AssetDatabase.LoadAssetAtPath<GameObject>(GuillotinePath) != null)
+            return;
+
+        var wood = ProjectSetup.Mat("M_DoorWood", new Color(0.34f, 0.21f, 0.12f), null);
+        var iron = ProjectSetup.Mat("M_DoorIron", new Color(0.17f, 0.17f, 0.19f), null);
+        var rope = ProjectSetup.Mat("M_Rope", new Color(0.55f, 0.44f, 0.28f), null);
+        var flameMat = TorchSetup.FlameMaterial();
+
+        // ---- Puerta batiente. Pivote en el conector (centro del hueco, suelo), +Z hacia fuera.
+        var swing = new GameObject("PG_SwingDoor");
+        var hinge = new GameObject("Hinge").transform;
+        hinge.SetParent(swing.transform, false);
+        hinge.localPosition = new Vector3(-0.95f, 0f, 0f);
+        var hingeRb = hinge.gameObject.AddComponent<Rigidbody>();
+        hingeRb.isKinematic = true;
+        hingeRb.interpolation = RigidbodyInterpolation.Interpolate;
+        var leaf = Box(hinge, "Leaf", new Vector3(0.95f, 1.23f, 0f), new Vector3(1.9f, 2.42f, 0.06f), wood, true);
+        foreach (float y in new[] { 0.45f, 1.95f })
+            Box(hinge, "Band", new Vector3(0.95f, y, 0f), new Vector3(1.86f, 0.08f, 0.075f), iron, false);
+        foreach (float z in new[] { 0.06f, -0.06f })
+            Box(hinge, "Handle", new Vector3(1.72f, 1.05f, z), new Vector3(0.05f, 0.18f, 0.04f), iron, false);
+        var sd = swing.AddComponent<SwingDoor>();
+        var header = Box(swing.transform, "Header", new Vector3(0f, sd.headerBottom + 0.5f, 0f), new Vector3(InnerHalfW * 2f + 0.44f, 1f, 0.3f), wood, false);
+        header.SetActive(false);
+        sd.header = header.transform;
+        sd.hinge = hinge;
+        sd.hingeBody = hingeRb;
+        sd.leaf = leaf.GetComponent<BoxCollider>();
+        Save(swing, SwingPath);
+
+        // ---- Guillotina: reja que baja en el plano del hueco (z = 0). Empieza subida.
+        var guil = new GameObject("PG_Guillotine");
+        var gd = guil.AddComponent<GuillotineDoor>();
+        var gate = new GameObject("Gate").transform;
+        gate.SetParent(guil.transform, false);
+        gate.localPosition = new Vector3(0f, gd.openHeight, 0f);
+        var gateRb = gate.gameObject.AddComponent<Rigidbody>();
+        gateRb.isKinematic = true;
+        gateRb.interpolation = RigidbodyInterpolation.Interpolate;
+        var gateCol = gate.gameObject.AddComponent<BoxCollider>();
+        gateCol.center = new Vector3(0f, InnerH / 2f, 0f);
+        gateCol.size = new Vector3(InnerHalfW * 2f, InnerH, gd.gateDepth);
+        for (int i = 0; i < 9; i++)
+        {
+            float x = -0.88f + i * 0.22f;
+            Box(gate, "Bar", new Vector3(x, InnerH / 2f, 0f), new Vector3(0.05f, InnerH, 0.05f), iron, false);
+            Box(gate, "Spike", new Vector3(x, 0.03f, 0f), new Vector3(0.07f, 0.06f, 0.07f), iron, false);
+        }
+        foreach (float y in new[] { 0.3f, 0.95f, 1.6f, 2.25f })
+            Box(gate, "Rail", new Vector3(0f, y, 0f), new Vector3(InnerHalfW * 2f, 0.06f, 0.06f), iron, false);
+
+        // Cuerdas: por la cara interior del poste derecho, una a cada lado de la reja.
+        var ropes = new List<Flammable>();
+        foreach (float z in new[] { -0.2f, 0.2f })
+        {
+            var r = new GameObject(z < 0f ? "Rope_Back" : "Rope_Front");
+            r.transform.SetParent(guil.transform, false);
+            r.transform.localPosition = new Vector3(InnerHalfW - 0.03f, 0f, z);
+            Cylinder(r.transform, "RopeMesh", new Vector3(0f, 1.75f, 0f), new Vector3(0.035f, 0.7f, 0.035f), rope);
+            var fp = new GameObject("FirePoint").transform;
+            fp.SetParent(r.transform, false);
+            fp.localPosition = new Vector3(0f, 1.5f, 0f);
+            var fl = TorchSetup.Flame(fp, flameMat, 1.2f, 4f, new Vector3(0.06f, 0.14f, 0.06f), 0);
+            fl.SetActive(false);
+            var f = r.AddComponent<Flammable>();
+            f.flame = fl;
+            f.firePoint = fp;
+            f.igniteTime = 0.5f;
+            f.spreadsFire = false;
+            f.burnTime = 1.5f;
+            ropes.Add(f);
+            Box(guil.transform, "Cleat", new Vector3(InnerHalfW - 0.02f, 1.02f, z), new Vector3(0.05f, 0.06f, 0.1f), iron, false);
+        }
+
+        // Manivelas: en la cara interior del poste izquierdo, una a cada lado (accesibles aunque la reja esté bajada).
+        var wheels = new List<Transform>();
+        foreach (float z in new[] { -0.2f, 0.2f })
+        {
+            var c = new GameObject(z < 0f ? "Crank_Back" : "Crank_Front");
+            c.transform.SetParent(guil.transform, false);
+            c.transform.localPosition = new Vector3(-InnerHalfW + 0.05f, 1.15f, z);
+            var col = c.AddComponent<BoxCollider>();
+            col.size = new Vector3(0.1f, 0.26f, 0.22f);
+            c.AddComponent<GuillotineCrank>().door = gd;
+            var wheel = new GameObject("Wheel").transform;
+            wheel.SetParent(c.transform, false);
+            wheel.localRotation = Quaternion.Euler(0f, 90f, 0f);   // su Z local = eje X de la puerta
+            Cylinder(wheel, "Disc", Vector3.zero, new Vector3(0.22f, 0.02f, 0.22f), iron, new Vector3(90f, 0f, 0f));
+            Box(wheel, "Handle", new Vector3(0.09f, 0f, -0.05f), new Vector3(0.03f, 0.03f, 0.1f), wood, false);
+            wheels.Add(wheel);
+        }
+        // Cajón sobre el marco: tapa la reja subida donde no hay pared encima (unión de dos pasillos).
+        var housing = Box(guil.transform, "Housing", new Vector3(0f, gd.housingBottom + 0.5f, 0f), new Vector3(InnerHalfW * 2f + 0.44f, 1f, 0.34f), wood, false);
+        gd.housing = housing.transform;
+        gd.FitHousing(3.6f);
+        gd.gate = gate;
+        gd.gateBody = gateRb;
+        gd.ropes = ropes.ToArray();
+        gd.crankWheels = wheels.ToArray();
+        gd.doorWidth = InnerHalfW * 2f;
+        Save(guil, GuillotinePath);
+        AssetDatabase.SaveAssets();
+        Debug.Log("[Setup] Prefabs de puertas creados.");
+    }
+
+    static GameObject Box(Transform parent, string name, Vector3 pos, Vector3 scale, Material mat, bool collider) =>
+        Prim(PrimitiveType.Cube, parent, name, pos, scale, Vector3.zero, mat, collider);
+
+    static GameObject Cylinder(Transform parent, string name, Vector3 pos, Vector3 scale, Material mat, Vector3 euler = default) =>
+        Prim(PrimitiveType.Cylinder, parent, name, pos, scale, euler, mat, false);
+
+    static GameObject Prim(PrimitiveType type, Transform parent, string name, Vector3 pos, Vector3 scale, Vector3 euler, Material mat, bool collider)
+    {
+        var go = GameObject.CreatePrimitive(type);
+        go.name = name;
+        if (!collider) Object.DestroyImmediate(go.GetComponent<Collider>());
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = pos;
+        go.transform.localScale = scale;
+        go.transform.localRotation = Quaternion.Euler(euler);
+        var mr = go.GetComponent<MeshRenderer>();
+        mr.sharedMaterial = mat;
+        mr.shadowCastingMode = ShadowCastingMode.On;   // una puerta cerrada tapa la luz de las antorchas
+        return go;
+    }
+
+    static void Save(GameObject go, string path)
+    {
+        PrefabUtility.SaveAsPrefabAsset(go, path);
+        Object.DestroyImmediate(go);
+    }
+
+    // ------------------------------------------------------------------ escena
+
+    public static void SetupScene(MapBuilder builder)
+    {
+        var placer = builder.GetComponent<DoorPlacer>();
+        if (placer == null) placer = builder.gameObject.AddComponent<DoorPlacer>();
+        placer.swingDoorPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(SwingPath).GetComponent<SwingDoor>();
+        placer.guillotinePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(GuillotinePath).GetComponent<GuillotineDoor>();
+    }
+
+    // ------------------------------------------------------------------ test
+
+    public static bool TestInScene(string scenePath)
+    {
+        var scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+        var builder = Object.FindFirstObjectByType<MapBuilder>();
+        var placer = builder.GetComponent<DoorPlacer>();
+        bool ok = true;
+        void Fail(string m) { ok = false; Debug.LogError("[Test] Puertas: " + m); }
+
+        // ---- Colocación: sola al generar, determinista, nunca en la sala inicial.
+        int totalS = 0, totalG = 0, seeds = 0, headers = 0;
+        foreach (int seed in new[] { 4242, 777, 12345, 99, 2024 })
+        {
+            builder.Generate(seed);
+            var first = Snapshot(placer);
+            builder.Generate(seed);
+            if (!first.SequenceEqual(Snapshot(placer))) Fail($"no deterministas (semilla {seed})");
+            foreach (var id in placer.SwingDoors.Select(d => d.Id).Concat(placer.Guillotines.Select(g => g.Id)))
+            {
+                var l = builder.CurrentLayout.links[id];
+                if (l.moduleA == 0 || l.moduleB == 0) Fail($"puerta en la sala inicial (semilla {seed})");
+            }
+            foreach (var g in placer.Guillotines)
+                if (Mathf.Abs(g.PlaneOffset) > 0.25f) Fail($"reja desplazada {g.PlaneOffset:0.00} m (fuera del marco)");
+            headers += placer.SwingDoors.Count(d => d.header != null && d.header.gameObject.activeSelf);
+            totalS += placer.SwingDoors.Count;
+            totalG += placer.Guillotines.Count;
+            seeds++;
+        }
+        if (totalS == 0) Fail("ninguna puerta batiente en 5 mapas");
+        if (totalG == 0) Fail("ninguna guillotina en 5 mapas");
+        builder.Clear();
+
+        ok &= TestSwing(placer.swingDoorPrefab);
+        ok &= TestGuillotine(placer.guillotinePrefab);
+
+        Debug.Log($"[Test] Puertas: {seeds} mapas, {totalS} batientes y {totalG} guillotinas en total ({headers} batientes con relleno encima); " + (ok ? "OK" : "con fallos"));
+        EditorSceneManager.SaveScene(scene);
+        return ok;
+    }
+
+    static List<string> Snapshot(DoorPlacer p) =>
+        p.SwingDoors.Select(d => $"S{d.Id}:{d.transform.position}")
+            .Concat(p.Guillotines.Select(g => $"G{g.Id}:{g.transform.position}")).ToList();
+
+    static bool TestSwing(SwingDoor prefab)
+    {
+        bool ok = true;
+        void Fail(string m) { ok = false; Debug.LogError("[Test] Puerta batiente: " + m); }
+        var d = Object.Instantiate(prefab, new Vector3(1000f, 0f, 0f), Quaternion.identity);
+        var temp = new List<GameObject> { d.gameObject };
+        Physics.SyncTransforms();
+        void Run(int steps) { for (int i = 0; i < steps; i++) d.Step(0.02f); }
+        Vector3 LeafCenter() => d.leaf.transform.TransformPoint(d.leaf.center);
+
+        // Desde +Z se abre hacia -Z (lejos de quien la abre) y luego se cierra.
+        d.Toggle(d.transform.position + Vector3.forward * 2f);
+        Run(60);
+        if (Mathf.Abs(d.Angle - d.openAngle) > 0.1f) Fail($"no se abre del todo (ángulo {d.Angle:0})");
+        if (LeafCenter().z > d.transform.position.z - 0.5f) Fail("se abre hacia quien la abre");
+        d.Toggle(Vector3.zero);
+        Run(60);
+        if (Mathf.Abs(d.Angle) > 0.1f) Fail("no se cierra");
+
+        // Algo fijo en el camino la para; al quitarlo sigue.
+        var block = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        temp.Add(block);
+        block.transform.position = d.transform.position + new Vector3(-0.5f, 1f, -1f);
+        block.transform.localScale = Vector3.one * 0.3f;
+        Physics.SyncTransforms();
+        d.Toggle(d.transform.position + Vector3.forward * 2f);
+        Run(60);
+        if (!d.Blocked || d.Angle < 10f || d.Angle > 85f) Fail($"no se para con un obstáculo (ángulo {d.Angle:0}, bloqueada {d.Blocked})");
+        Object.DestroyImmediate(block);
+        Physics.SyncTransforms();
+        Run(60);
+        if (Mathf.Abs(d.Angle - d.openAngle) > 0.1f) Fail("no sigue al quitar el obstáculo");
+
+        // Una explosión delante la abre de golpe hacia el otro lado.
+        d.Toggle(Vector3.zero);
+        Run(60);
+        Physics.SyncTransforms();
+        Hazards.Explosion(d.transform.position + Vector3.forward * 1.5f + Vector3.up * 1.2f, 3f, 0f, 6f);
+        Run(10);
+        if (d.Angle < 45f) Fail($"una explosión no la abre (ángulo {d.Angle:0})");
+
+        foreach (var go in temp) if (go != null) Object.DestroyImmediate(go);
+        return ok;
+    }
+
+    static bool TestGuillotine(GuillotineDoor prefab)
+    {
+        bool ok = true;
+        void Fail(string m) { ok = false; Debug.LogError("[Test] Guillotina: " + m); }
+        var g = Object.Instantiate(prefab, new Vector3(1010f, 0f, 0f), Quaternion.identity);
+        var temp = new List<GameObject> { g.gameObject };
+        g.HookRopes();
+        void Run(int steps) { for (int i = 0; i < steps; i++) g.Step(0.02f); }
+        if (!g.IsOpen) Fail("no empieza subida");
+
+        // Quemar la cuerda: el fuego la prende y, al consumirse, cae la reja y aplasta lo de debajo.
+        var dummy = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+        temp.Add(dummy);
+        dummy.transform.position = g.transform.position + Vector3.up * 0.9f;
+        dummy.transform.localScale = new Vector3(0.7f, 0.9f, 0.7f);
+        var hp = dummy.AddComponent<Health>();
+        Physics.SyncTransforms();
+        var rope = g.ropes[0];
+        FireSystem.Expose(rope.FirePosition + Vector3.right * 0.1f, 0.5f, 0.6f, Flammable.All);
+        if (!rope.IsBurning) Fail("la cuerda no prende con una antorcha");
+        rope.BurnOut();
+        if (!g.IsFalling) Fail("no cae al quemarse la cuerda");
+        if (g.ropes.Any(r => r.gameObject.activeSelf)) Fail("las cuerdas no desaparecen al cortarse");
+        Run(100);
+        if (!g.IsClosed) Fail($"no llega abajo (altura {g.Height:0.00})");
+        if (hp.Current >= hp.max) Fail("no aplasta lo que hay debajo");
+        string crushed = $"{hp.Current:0}/{hp.max:0}";
+        Object.DestroyImmediate(dummy);
+
+        // La manivela la sube despacio y arriba vuelve a atar las cuerdas.
+        var crank = g.GetComponentInChildren<GuillotineCrank>();
+        crank.InteractHold(null, 1f);
+        if (g.Height < 0.2f || g.Height > 0.4f) Fail($"la manivela no sube despacio (altura {g.Height:0.00} tras 1 s)");
+        for (int i = 0; i < 10; i++) crank.InteractHold(null, 1f);
+        if (!g.IsOpen) Fail("la manivela no la sube del todo");
+        if (g.ropes.Any(r => !r.gameObject.activeSelf || !r.canIgnite)) Fail("arriba no se vuelven a atar las cuerdas");
+
+        // Un objeto pesado debajo la atasca.
+        var box = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        temp.Add(box);
+        box.transform.position = g.transform.position + Vector3.up * 0.4f;
+        box.transform.localScale = Vector3.one * 0.8f;
+        box.AddComponent<Rigidbody>().mass = 30f;
+        Physics.SyncTransforms();
+        GuillotineDoor.DropRequest(g);
+        Run(100);
+        if (!g.IsJammed || g.Height < 0.7f) Fail($"un objeto pesado no la atasca (altura {g.Height:0.00})");
+
+        Debug.Log($"[Test] Guillotina: cae al quemar la cuerda, aplasta (vida {crushed}), manivela, atasco a {g.Height:0.00} m");
+        foreach (var go in temp) if (go != null) Object.DestroyImmediate(go);
+        return ok;
+    }
+}

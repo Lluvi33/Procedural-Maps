@@ -38,6 +38,8 @@ public static class ProjectSetup
     {
         CreateContent();
         TorchSetup.CreateParts(false);
+        DoorSetup.CreateParts(false);
+        HazardSetup.CreateParts(false);
         SetupScene();
         Debug.Log("[Setup] Listo. Abre 'Tests Procedural Maps' y dale a Play.");
     }
@@ -54,8 +56,11 @@ public static class ProjectSetup
             bool rebuildParts = System.Environment.GetCommandLineArgs().Contains("-rebuildParts");
             CreateContent();
             TorchSetup.CreateParts(rebuildParts);
+            DoorSetup.CreateParts(rebuildParts);
+            HazardSetup.CreateParts(rebuildParts);
             SetupScene();
-            ok = RunSeedTest(300) & MultiFloorTest.Run(300) & TestBuildInScene() & TorchSetup.TestInScene(ScenePath);
+            ok = RunSeedTest(300) & MultiFloorTest.Run(300) & TestBuildInScene() & TorchSetup.TestInScene(ScenePath)
+                 & DoorSetup.TestInScene(ScenePath) & HazardSetup.TestInScene(ScenePath) & MapSetup.TestInScene(ScenePath);
         }
         catch (System.Exception e) { Debug.LogException(e); ok = false; }
         Debug.Log(ok ? "[Setup] BATCH OK" : "[Setup] BATCH FALLÓ");
@@ -360,6 +365,9 @@ public static class ProjectSetup
         builder.player = player.transform;
 
         TorchSetup.SetupScene(builder, pivot);
+        DoorSetup.SetupScene(builder);
+        HazardSetup.SetupScene(builder);
+        MapSetup.SetupScene(builder);
 
         if (newScene)
         {
@@ -543,14 +551,8 @@ public static class ProjectSetup
         cam.fieldOfView = 75f;
         cam.nearClipPlane = 0.05f;
         var culling = builder.GetComponent<MapCulling>();
-        var hand = AssetDatabase.LoadAssetAtPath<GameObject>(TorchSetup.HandPath);
-        if (hand != null)
-        {
-            var h = (GameObject)Object.Instantiate(hand, cam.transform);
-            var ht = h.GetComponent<HandTorch>();
-            h.transform.localPosition = ht.restPosition;
-            h.transform.localRotation = Quaternion.Euler(ht.restEuler);
-        }
+        if (AssetDatabase.LoadAssetAtPath<GameObject>(TorchSetup.TorchPath) != null)
+            TorchSetup.CreateHandRig(cam.transform, false, true);
         var sp = builder.GetSpawnPoint();
         cam.transform.SetPositionAndRotation(sp.position + Vector3.up * 1.6f, Quaternion.Euler(5f, 200f, 0f));
         if (culling != null) { culling.viewer = cam.transform; culling.Rebuild(); }
@@ -570,6 +572,60 @@ public static class ProjectSetup
                 if (culling != null) culling.Refresh(true);
                 Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_{name}.png"), 1280, 720);
             }
+        }
+
+        // Puertas: una batiente entreabierta y una guillotina subida y bajada.
+        var doors = builder.GetComponent<DoorPlacer>();
+        if (doors != null)
+        {
+            void Shoot(Transform t, string name, float side)
+            {
+                var pos = t.position + t.forward * side * 2.6f + Vector3.up * 1.6f + t.right * 0.4f;
+                cam.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(t.position + Vector3.up * 1.2f - pos));
+                if (culling != null) culling.Refresh(true);
+                Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_{name}.png"), 1280, 720);
+            }
+            var sd = doors.SwingDoors.FirstOrDefault();
+            if (sd != null)
+            {
+                Shoot(sd.transform, "door_closed", 1f);
+                sd.SetTarget(sd.openAngle * 0.6f, 1000f);
+                sd.Step(1f);
+                Shoot(sd.transform, "door_open", 1f);
+            }
+            var gd = doors.Guillotines.FirstOrDefault();
+            if (gd != null)
+            {
+                gd.HookRopes();
+                Shoot(gd.transform, "guillotine_up", -1f);
+                gd.Drop();
+                for (int i = 0; i < 100; i++) gd.Step(0.02f);
+                Shoot(gd.transform, "guillotine_down", -1f);
+            }
+        }
+
+        // El mapa de la mazmorra (imagen del pergamino).
+        MapSetup.Capture(builder, dir, seed);
+
+        // Un barril de pólvora.
+        var barrels = builder.GetComponent<BarrelPlacer>();
+        if (barrels != null && barrels.Barrels.Count > 0)
+        {
+            var bar = barrels.Barrels[barrels.Barrels.Count > 1 ? 1 : 0];
+            var pos = bar.transform.position + new Vector3(1.4f, 1.5f, 1.4f);
+            cam.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(bar.transform.position + Vector3.up * 0.5f - pos));
+            if (culling != null) culling.Refresh(true);
+            Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_barrel.png"), 1280, 720);
+        }
+
+        // Un brasero.
+        if (placer != null && placer.Braziers.Count > 0)
+        {
+            var br = placer.Braziers[0];
+            var pos = br.transform.position + br.transform.forward * 2.3f + Vector3.up * 1.5f;
+            cam.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(br.FirePosition - Vector3.up * 0.3f - pos));
+            if (culling != null) culling.Refresh(true);
+            Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_brazier.png"), 1280, 720);
         }
 
         // Una toma con la antorcha alzada junto a una antorcha apagada (lo que ve el jugador al encenderla).

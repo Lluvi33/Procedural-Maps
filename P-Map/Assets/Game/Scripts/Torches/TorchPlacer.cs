@@ -28,7 +28,21 @@ public class TorchPlacer : MonoBehaviour
     public bool startRoomLit = true;
     public string roomTag = "Room";
 
+    [Header("Antorchas sueltas (loot normal, apagadas, en el suelo)")]
+    public TorchItem looseTorchPrefab;
+    [Tooltip("Cuántas en salas que no son la inicial.")]
+    [Min(0)] public int looseTorches = 4;
+    [Tooltip("Una más en la sala inicial (para probar a recogerla).")]
+    public bool looseInStartRoom = true;
+
+    [Header("Braseros (fuego fijo y siempre encendido para volver a encender antorchas)")]
+    public Flammable brazierPrefab;
+    [Tooltip("Cuántos por mapa, como mucho uno por sala (no en la inicial). Usa slots Brazier si la sala los tiene.")]
+    [Min(0)] public int braziers = 2;
+
     public List<WallTorch> Torches { get; } = new List<WallTorch>();
+    public List<TorchItem> LooseTorches { get; } = new List<TorchItem>();
+    public List<Flammable> Braziers { get; } = new List<Flammable>();
 
     static readonly Vector3Int[] Dirs =
         { new Vector3Int(0, 0, 1), new Vector3Int(1, 0, 0), new Vector3Int(0, 0, -1), new Vector3Int(-1, 0, 0) };
@@ -93,6 +107,109 @@ public class TorchPlacer : MonoBehaviour
                 Torches.Add(t);
             }
         }
+
+        PlaceBraziers(b);
+        PlaceLoose(b);
+    }
+
+    List<int> RoomsExceptStart(MapBuilder b)
+    {
+        var rooms = new List<int>();
+        var layout = b.CurrentLayout;
+        for (int m = 1; m < layout.modules.Count; m++)
+            if (b.Shapes[layout.modules[m].def].def.HasTag(roomTag)) rooms.Add(m);
+        return rooms;
+    }
+
+    /// <summary>Braseros siempre encendidos en salas al azar (otro flujo de la semilla). Son fijos: parte del mapa.</summary>
+    void PlaceBraziers(MapBuilder b)
+    {
+        if (brazierPrefab == null || braziers <= 0) return;
+        var layout = b.CurrentLayout;
+        var rng = new PcgRandom(PcgRandom.Mix(layout.seed, 4000 + layout.attempt));
+        var rooms = RoomsExceptStart(b);
+        for (int i = 0; i < braziers && rooms.Count > 0; i++)
+        {
+            int pick = rng.Range(rooms.Count);
+            int m = rooms[pick];
+            rooms.RemoveAt(pick);
+            var inst = b.Instances[m];
+            var shape = b.Shapes[layout.modules[m].def];
+            Vector3 pos;
+            Quaternion rot;
+            var slots = new List<PlacementSlot>();
+            foreach (var s in inst.GetSlots()) if (s.type == SlotType.Brazier) slots.Add(s);
+            if (slots.Count > 0)
+            {
+                var s = slots[rng.Range(slots.Count)];
+                pos = s.transform.position;
+                rot = s.transform.rotation;
+            }
+            else
+            {
+                // Centro de una celda al azar (lejos de las paredes y de los huecos de puerta).
+                var cell = shape.cells[rng.Range(shape.cells.Length)];
+                var top = inst.transform.TransformPoint(ProcGrid.CellToLocal(cell) + Vector3.up * 1.5f);
+                if (!Physics.Raycast(top, Vector3.down, out var hit, 3f, ~0, QueryTriggerInteraction.Ignore)) continue;
+                pos = hit.point;
+                rot = Quaternion.Euler(0f, rng.Range(4) * 90f, 0f);
+            }
+            var br = Instantiate(brazierPrefab, pos, rot, inst.transform);
+            br.name = $"Brazier_{Braziers.Count:00}";
+            br.SetBurning(true, true);
+            Braziers.Add(br);
+        }
+        Physics.SyncTransforms();
+    }
+
+    /// <summary>
+    /// Antorchas sueltas en el suelo de salas al azar (otro flujo de la semilla: no cambia las de pared).
+    /// Online: son objetos dinámicos → las crea el host.
+    /// </summary>
+    void PlaceLoose(MapBuilder b)
+    {
+        if (looseTorchPrefab == null) return;
+        var layout = b.CurrentLayout;
+        var rng = new PcgRandom(PcgRandom.Mix(layout.seed, 3000 + layout.attempt));
+        var rooms = RoomsExceptStart(b);
+
+        if (looseInStartRoom) SpawnLoose(b, 0, rng);
+        for (int i = 0; i < looseTorches && rooms.Count > 0; i++)
+            SpawnLoose(b, rooms[rng.Range(rooms.Count)], rng);
+    }
+
+    void SpawnLoose(MapBuilder b, int module, PcgRandom rng)
+    {
+        var shape = b.Shapes[b.CurrentLayout.modules[module].def];
+        var root = b.Instances[module].transform;
+        // Hasta 4 intentos: que caiga en el suelo del módulo y no encima de un brasero u otro objeto.
+        RaycastHit hit = default;
+        bool found = false;
+        float yaw = 0f;
+        for (int attempt = 0; attempt < 4 && !found; attempt++)
+        {
+            var cell = shape.cells[rng.Range(shape.cells.Length)];
+            var offset = new Vector3(rng.Range(-100, 101) / 100f, 0f, rng.Range(-100, 101) / 100f);
+            yaw = rng.Range(360);
+            var top = root.TransformPoint(ProcGrid.CellToLocal(cell) + offset + Vector3.up * 1.5f);
+            found = Physics.Raycast(top, Vector3.down, out hit, 3f, ~0, QueryTriggerInteraction.Ignore)
+                    && hit.collider.transform.IsChildOf(root) && hit.collider.GetComponentInParent<Flammable>() == null
+                    && !Occupied(hit.point + Vector3.up * 0.45f, 0.4f, b.MapRoot);
+        }
+        if (!found) return;
+        var rot = Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(90f, 0f, 0f);   // tumbada
+        var t = Instantiate(looseTorchPrefab, hit.point + Vector3.up * 0.06f, rot, root);
+        t.name = $"LooseTorch_{LooseTorches.Count:00}";
+        LooseTorches.Add(t);
+        Physics.SyncTransforms();
+    }
+
+    /// <summary>Hay algo del mapa en esa esfera. Solo cuenta lo del mapa (no jugadores) para que sea igual en todos los equipos.</summary>
+    static bool Occupied(Vector3 center, float radius, Transform mapRoot)
+    {
+        foreach (var c in Physics.OverlapSphere(center, radius, ~0, QueryTriggerInteraction.Ignore))
+            if (mapRoot == null || c.transform.IsChildOf(mapRoot)) return true;
+        return false;
     }
 
     bool TooClose(List<Vector3> placed, Vector3 p)
@@ -113,6 +230,24 @@ public class TorchPlacer : MonoBehaviour
             else DestroyImmediate(t.gameObject);
         }
         Torches.Clear();
+
+        foreach (var t in LooseTorches)
+            if (t != null && t.Holder == null) Kill(t.gameObject);   // las que lleva un jugador se quedan con él
+        LooseTorches.Clear();
+        foreach (var br in Braziers) if (br != null) Kill(br.gameObject);
+        Braziers.Clear();
+
+        // Antorchas tiradas fuera del mapa (lanzadas en el mapa anterior) que ya no son de nadie.
+        if (Application.isPlaying)
+            foreach (var t in FindObjectsByType<TorchItem>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                if (t.transform.parent == null && t.CurrentState == TorchItem.State.World && (t.LastHolder == null || t.LastHolder.Owned != t))
+                    Kill(t.gameObject);
+    }
+
+    static void Kill(GameObject go)
+    {
+        go.SetActive(false);
+        if (Application.isPlaying) Destroy(go); else DestroyImmediate(go);
     }
 
     /// <summary>Paredes del módulo: bordes de celda sin celda vecina ni conector, confirmados con un rayo.</summary>

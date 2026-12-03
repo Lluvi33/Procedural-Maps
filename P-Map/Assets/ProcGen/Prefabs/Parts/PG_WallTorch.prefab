@@ -9,6 +9,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 6089660330537710351}
+  - component: {fileID: 4262511921706908249}
   - component: {fileID: 8261731986263790339}
   m_Layer: 0
   m_Name: PG_WallTorch
@@ -35,6 +36,27 @@ Transform:
   - {fileID: 1424465389216067560}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &4262511921706908249
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 690172085938395924}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c3067d6d3abef494cb2f99a7f0f95019, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Flammable
+  flame: {fileID: 3485408773159259168}
+  firePoint: {fileID: 1617033227663452728}
+  startBurning: 0
+  canIgnite: 1
+  igniteTime: 0.3
+  spreadsFire: 1
+  spreadRadius: 0.5
+  burnTime: -1
+  destroyWhenBurnedOut: 0
 --- !u!114 &8261731986263790339
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -47,8 +69,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 816ac74e55b7f6c44b020b48697ff02e, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::WallTorch
-  flame: {fileID: 3485408773159259168}
-  flamePoint: {fileID: 1617033227663452728}
 --- !u!1 &780185137312664010
 GameObject:
   m_ObjectHideFlags: 0

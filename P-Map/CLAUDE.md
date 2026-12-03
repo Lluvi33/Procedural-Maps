@@ -49,13 +49,113 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
 ## Contenido del juego (`Assets/`)
 - **LOS MÓDULOS LOS HACE EL USUARIO** (desde el 2026-12-01). No crear ni modificar módulos, definiciones, ModuleSet ni sus materiales. Ya ha editado `Room_Start` (textura de piedra) y `Room_Long`.
 - `Assets/Game/Scripts`: `FirstPersonController` (propio, con Input System: WASD, Shift, Espacio, ratón, Esc) y `MapDebugHud` (F5 mapa nuevo, F6 repetir la semilla, F1 ocultar; muestra antorchas encendidas y módulos visibles).
+- Documento de diseño del juego: "Dungeon Looter.docx" (en Descargas del usuario). Mecánicas del mapa acordadas, por orden:
+  1. bases (fuego, coger/lanzar, vida y daño) + antorcha como objeto — HECHO (2026-12-02);
+  2. brasero — HECHO;
+  3. barril de pólvora — HECHO;
+  4. cuerda que se quema → puerta de guillotina (con manivela) — HECHA dentro del sistema de puertas — y jaula suspendida;
+  5. placas de presión + conexiones a mecanismos.
+  Prioridad del diseño: que fuego, peso, daño y física interactúen entre sí. Todo estado dinámico pasa por un `...Request` (para el online).
+- `Assets/Game/Scripts/Fire`: fuego genérico.
+  - `Flammable`: algo que arde (antorchas, braseros; después cuerdas y barriles).
+    - Campos: `flame` (objeto de la llama, inactivo = apagado), `firePoint`, `startBurning`, `canIgnite` + `igniteTime` (contacto necesario), `spreadsFire` + `spreadRadius`, `burnTime` (<0 = no se consume) y `destroyWhenBurnedOut`.
+    - Mientras arde (solo en Play) contagia a lo que tenga a ≤ `spreadRadius` sin pared en medio. El contacto se acumula y se pierde poco a poco.
+    - Eventos `Ignited`, `Extinguished`, `BurnedOut` y estático `BurningChanged`. Lista `All` (es `[ExecuteAlways]` solo para registrarse fuera de Play, para los tests).
+    - Online: `Flammable.IgniteRequest` (por defecto enciende en local).
+    - `lineOfSightIgnore`: jerarquía que no tapa su fuego (el jugador que la lleva).
+  - `FireSystem` (estático): `Expose` (contacto por cercanía), `Spread`, `Burst` (encender al momento en un radio: explosiones) y `Clear` (línea de visión ignorando los dos extremos).
+- `Assets/Game/Scripts/Combat`: vida y daño ambiental.
+  - `Health`: `max`, `Damage(DamageInfo)` (pasa por `Health.DamageRequest` para el online), `ApplyDamage`, `Heal`, `Revive`; eventos `Damaged`, `Died`, `Revived`.
+  - `DamageInfo` (cantidad, `DamageType` Generic/Fire/Crush/Explosion/Impact/Fall, punto, fuerza, origen) e `IPushable` (empujar sin Rigidbody: lo implementa `FirstPersonController`).
+  - `Hazards` (estático): `Hit`, `Push` y `Explosion` (daño y empuje que bajan con la distancia, solo a lo que se ve desde el centro, prende fuego con `FireSystem.Burst`). Fuego amigo siempre.
+- `Assets/Game/Scripts/Doors`: sistema de puertas (2026-12-02).
+  - `DoorPlacer` (en el MapBuilder, `[ExecuteAlways]`): al generarse el mapa pone en cada conexión `Normal` una puerta batiente (45 %), una guillotina (15 %) o nada.
+    - Flujo `Mix(seed, 5000 + attempt)`; tira siempre un número por conexión, así que una no cambia las demás.
+    - Ninguna en las conexiones de la sala inicial (`keepStartRoomOpen`).
+    - Si hay un módulo encima de la puerta, en vez de guillotina pone una batiente: la reja subida asomaría en el piso de arriba.
+    - Las puertas cuelgan del módulo A (como el marco); `Id` = índice de la conexión.
+  - `DoorFitting`: mide el hueco en el mapa montado ANTES de crear la puerta.
+    - `WallAbove`: si hay pared encima del hueco y dónde está su centro en Z. Las uniones pasillo-pasillo no tienen pared encima: el final del pasillo es abierto hasta el techo.
+    - `CeilingAbove`: altura del techo.
+    - `FitBox`: estira una caja de alto.
+  - `SwingDoor` (prefab `PG_SwingDoor`): Hinge (Rigidbody cinemático) → Leaf (BoxCollider) + herrajes.
+    - E la abre 90° hacia el lado contrario a ti, o la cierra.
+    - Se para si la hoja choca con algo fijo o un jugador y aparta los objetos sueltos (`Step` con OverlapBox).
+    - `IPushable`: una explosión la abre de golpe hacia el otro lado.
+    - `Header`: relleno sobre el marco que solo se activa donde no hay pared encima.
+    - Online: `SwingDoor.SetTargetRequest`.
+  - `GuillotineDoor` (prefab `PG_Guillotine`): reja (Rigidbody cinemático + BoxCollider de todo el hueco) que empieza subida (`openHeight` 2,35).
+    - Dos cuerdas (`Flammable`, prenden en 0,5 s y arden 1,5 s), por la cara interior del poste derecho, una a cada lado. Si se consume cualquiera, la reja cae con aceleración.
+    - Al caer aplasta lo que tiene vida (`crushDamage` 70, Crush) y lo empuja. Aparta lo ligero; un objeto suelto de ≥ `jamMass` 15 kg la atasca encima de él.
+    - `GuillotineCrank` (dos manivelas en el poste izquierdo, accesibles con la reja bajada): mantener E la sube a 0,3 m/s. Arriba se vuelven a atar las cuerdas.
+    - `SetPlaneOffset`: centra todo el mecanismo en la pared de encima.
+    - `Housing`: cajón de madera del marco al techo que esconde la reja subida.
+    - Online: `DropRequest` / `RaiseRequest`; el host envía `Height` y si cae.
+  - Las puertas proyectan sombra: una puerta cerrada corta la luz de las antorchas.
+  - Prefabs creados por `Editor/DoorSetup.cs` (`CreateParts`, `SetupScene`, `TestInScene`). Materiales `M_DoorWood`, `M_DoorIron`, `M_Rope`.
+  - Tests: colocación determinista en 5 semillas y nunca en la sala inicial; reja dentro del marco.
+    - Batiente: abre lejos de ti, cierra, se para con un obstáculo y sigue al quitarlo, una explosión la abre.
+    - Guillotina: la antorcha prende la cuerda, cae, aplasta (vida 30/100), la manivela sube 0,3 m en 1 s y la sube del todo, un objeto de 30 kg la atasca a 0,8 m.
+  - Pendiente: monstruos y puertas (NavMesh: las puertas se ponen después de hornear), cerraduras (ganzúas del vendedor de equipamiento), estado en red, y probar jugando los tiempos (cuerda, caída, manivela).
+- `Assets/Game/Scripts/Hazards`: barril de pólvora (2026-12-02).
+  - `PowderBarrel` (prefab `PG_PowderBarrel`, 18 kg: Rigidbody + MeshCollider convexo + `Flammable` + `Health` 20 + `Grabbable`).
+    - Se lleva con clic derecho, lento por el peso.
+    - Su `Flammable` tiene el `firePoint` en el centro: se prende acercando un fuego a cualquier parte, a ≤ 0,5 m del centro.
+    - La mecha es el `burnTime` (2,5 s). Al consumirse llama a `ExplodeRequest` (online).
+    - Si su `Health` muere (otra explosión, aplastado por una guillotina, golpes), revienta a los `chainDelay` 0,15 s: reacción en cadena.
+    - `Explode`: `Hazards.Explosion` (radio 4,5, daño 90, fuerza 12, prende fuego en 2,5 m), temblor de cámara (`FirstPersonController.Shake`) y `ExplosionFx` (bola + destello, solo visual).
+  - `BarrelPlacer` (en el MapBuilder, `[ExecuteAlways]`): 5 en salas al azar + 1 en la sala inicial a ≥ 2,5 m del spawn (`oneInStartRoom`, para probar).
+    - Usa slots `Barrel` (`SlotType.Barrel`, añadido al final) si la sala los tiene.
+    - Flujo `Mix(seed, 6000 + attempt)`; evita sitios ocupados por cosas del mapa.
+  - Interacciones que salen solas:
+    - abre puertas batientes y quema las cuerdas de la guillotina;
+    - un barril debajo de una guillotina la atasca (≥ 15 kg)… y el aplastamiento lo hace explotar.
+  - Prefab creado por `Editor/HazardSetup.cs` (material `M_PowderRed` para las bandas).
+  - Test: colocación determinista; la mecha no se prende a 0,9 m y sí a 0,38 m; al explotar daña a 2,5 m (50/100), prende una antorcha, prepara al barril de al lado y no toca al de 9 m.
+- `Assets/Game/Scripts/Map/DungeonMap` (en el MapBuilder): mapa de la mazmorra en el juego (2026-12-02).
+  - Controles: mantén Tab para verlo; F2 lo descubre todo (pruebas). Muestra la planta en la que estás, con el norte arriba.
+  - Se descubre por módulos: el módulo en el que estás (`ModuleIndexAt`) queda visitado. `Visit(m)` y el evento `Discovered` sirven para compartirlo en el online; `RevealAll` valdría para un futuro pergamino de revelación.
+  - Dibujo (`Texture2D` por planta, 12 px/m, se rehace solo al descubrir algo):
+    - salas = celdas enteras; pasillos = 2 m de ancho (centro + brazos hacia sus salidas);
+    - huecos de puerta de 2 m; hacia lo no explorado se ve un trozo abierto;
+    - paredes = borde entre módulos distintos o con la nada, salvo en los huecos;
+    - huecos pequeños (≤ 2×2 m) totalmente encerrados = roca maciza.
+  - Ventana: centrada, el 65 % del alto de la pantalla (`screenFraction`), para que sobre espacio alrededor.
+    - Escala fija: caben `metersVisible` = 44 m de alto.
+    - En cada eje: si el dibujo cabe, se centra; si no, la vista sigue al jugador (suavizado) sin pasar del borde del dibujo.
+    - Al abrirlo empieza ya centrada en el jugador.
+  - En pantalla (OnGUI, sobre un pergamino generado):
+    - flecha roja del jugador, puntos naranjas de los fuegos encendidos (también antorchas sueltas, no las que se llevan en la mano), puntos rojos de los barriles y una barra en las guillotinas bajadas;
+    - solo lo de los módulos descubiertos.
+  - `ComposePreview(floor, marker)`: imagen del mapa para capturas (`MapSetup.Capture` → `map_<seed>_dungeonmap_partial/all.png`).
+  - `Editor/MapSetup.cs`: lo añade a la escena (lo recrea para coger los valores por defecto) y lo testea.
+    - Sin explorar no se ve nada.
+    - Tras visitar la sala inicial se ve ella y no una lejana.
+    - La puerta se dibuja como hueco y la pared sin puerta como pared.
+    - Con F2 (`RevealAll`) se ve todo.
+- `IHoldInteractable` (en Interactor.cs): interacción manteniendo E (manivelas).
+- `Assets/Game/Scripts/Interaction`:
+  - `IInteractable` + `Interactor` (en CameraPivot): E usa lo que miras a ≤ 2,5 m; dibuja punto de mira y "[E] ...".
+  - `Grabbable` (necesita Rigidbody) + `PhysicsGrabber` (en CameraPivot): agarre físico estilo R.E.P.O.
+    - Mantén clic derecho para sujetar; rueda para acercar o alejar; clic izquierdo lanza; soltar el clic derecho lo deja caer.
+    - Lo pesado va más lento (`comfortableMass` 5 kg, `maxMass` 60 kg). Se suelta si se atasca a más de 1,6 m del punto de agarre.
+    - Un `Grabbable` que choca a más de 6 m/s daña la `Health` de lo que golpea y lo empuja; no daña durante 0,4 s a quien lo lanzó.
+- `FirstPersonController`: se puede empujar (`IPushable`) y expone `Velocity`. Si su `Health` muere, deja de moverse y la cámara cae al suelo (hasta que haya fantasmas). `MapDebugHud` revive al jugador con F5/F6 y muestra la vida.
 - `Assets/Game/Scripts/Torches`: sistema de antorchas.
-  - `WallTorch`: antorcha de pared.
-    - Estado `IsLit`, `Id` estable y lista estática `All`.
-    - `SetLit(lit, instant)` activa o desactiva el objeto `flame`.
-    - Para el online: `IgniteRequest` (por defecto enciende en local; en online debe pedirlo al host) y el evento `LitChanged`.
-  - `HandTorch`: hija de la cámara. Con el clic izquierdo mantenido se alza. Enciende las antorchas cuyo fuego esté a ≤ 0,5 m durante 0,3 s, sin pared entre los dos fuegos (Linecast). Se retira si va a atravesar una pared (SphereCast desde la cámara). `Ignite` es estático y testeable.
+  - `WallTorch`: antorcha de pared; el fuego es su `Flammable` (radio 0,5, 0,3 s). Tiene `IsLit`, `SetLit`, `Fire`, `Flame`, `Id` estable y lista `All`.
+  - `TorchItem` (prefab `PG_Torch`: Rigidbody 1 kg + CapsuleCollider + Flammable + Grabbable): estados World / Held / Stored.
+    - En la mano va sin física ni colisión.
+    - Guardada se apaga y se oculta.
+    - Se recoge con E.
+    - `staysLitWhenThrown` (por defecto true; el diseño lo tiene pendiente de validar).
+  - `HandTorch`: la mano (CameraPivot/HandTorch) que sujeta un `TorchItem`; `startingTorch` es una PG_Torch hija.
+    - Controles: clic izquierdo alzar (no mientras agarras algo), Q lanzar, G soltar, R guardar/sacar.
+    - Coger otra con una en la mano suelta la que llevas.
+    - Al morir se cae la antorcha. En un mapa nuevo recupera la suya encendida (`recoverOnNewMap`, para pruebas).
+    - Se retira si va a atravesar una pared (SphereCast; ignora al jugador y los objetos sueltos).
+    - El encendido lo hace el `Flammable` de la antorcha: acércala a una apagada, o la tuya apagada a un fuego.
   - `TorchFlame`: crece al encenderse y parpadea (luz y malla, solo visual).
+  - Braseros: prefab `PG_Brazier` (pie y cuenco con collider, `Flammable` siempre encendido, radio 0,7, luz 4 / 11 m con sombras Low).
   - `TorchPlacer` (en el MapBuilder): al generarse el mapa coloca antorchas de forma determinista con `Mix(seed, 2000 + attempt)`.
     - Es `[ExecuteAlways]`, así que también funciona con el botón Generar fuera de Play.
     - `Place` borra antes las anteriores, así que se puede llamar varias veces sin duplicar.
@@ -64,7 +164,14 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
     - Si no, busca paredes con rayos desde el centro de cada celda hacia los bordes sin vecino ni puerta, a `mountHeight` 1,6 m.
     - Cantidad: salas `torchesPerRoomCell` 0,5 (mín. 1, máx. 4); pasillos con un 30 % de probabilidad.
     - Las de la sala inicial empiezan encendidas.
-  - Prefabs `Prefabs/Parts/PG_WallTorch` (pivote en la superficie de la pared, +Z hacia fuera) y `PG_HandTorch`, creados por `Editor/TorchSetup.cs`:
+    - Braseros (`brazierPrefab`, `braziers` = 2): como mucho uno por sala, nunca en la inicial, en un slot `Brazier` si la sala lo tiene o en el centro de una celda. Flujo `Mix(seed, 4000 + attempt)`.
+    - Antorchas sueltas (`looseTorchPrefab`, `looseTorches` = 4 + 1 en la sala inicial): tumbadas y apagadas en salas al azar, con flujo `Mix(seed, 3000 + attempt)` para no cambiar las de pared.
+      - Evita caer encima de algo del mapa; puede salir alguna menos.
+      - Online: son objetos dinámicos, los crearía el host.
+    - Al recolocar borra también sueltas y braseros, salvo las que lleva un jugador, y las antorchas tiradas fuera del mapa que ya no son de nadie.
+  - `SlotType.Brazier` añadido al final del enum.
+  - `MapCulling` ya no oculta lo que ha salido de su módulo (una antorcha que el jugador se lleva).
+  - Prefabs `Prefabs/Parts/PG_WallTorch` (pivote en la superficie de la pared, +Z hacia fuera), `PG_Torch` (base del palo en el origen) y `PG_Brazier` (pivote en el suelo), creados por `Editor/TorchSetup.cs`. `PG_HandTorch` ya no existe: el setup lo borra y quita su instancia de la escena.
     - piezas de primitivas sin collider y sin proyectar sombra; material `M_Flame` sin iluminación;
     - `M_TorchWood` y `M_TorchMetal` con una emisión muy tenue, para que las antorchas apagadas se vean con luz ambiente negra.
     - OJO, URP: un material emisivo creado por script necesita `globalIlluminationFlags = RealtimeEmissive`. Si no, URP quita `_EMISSION` al importarlo. Además, guárdalo con `AssetDatabase.SaveAssetIfDirty`.
@@ -95,7 +202,14 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
   - `M_Grid` es el material por defecto de las piezas nuevas de ProBuilder (preferencia `mesh.userMaterial`, puesta por reflexión en ProjectSetup).
   - Pendiente antes de una build: comprobar que los prefabs con ProBuilderMesh se ven en la build. Si no, exportar las mallas como assets o desactivar "Strip ProBuilder scripts".
   - Medidas grey-box: altura libre 3,6 m, paredes de 0,2, hueco de puerta 2 × 2,5 m, pasillo de 2 m de ancho libre.
-- Escena de prueba: `Assets/Scenes/Tests Procedural Maps.unity` (la primera en Build Settings), con MapBuilder (+ MapDebugHud, TorchPlacer, MapCulling, TorchOnlyLighting) y Player (+ CameraPivot/HandTorch). En Play solo hay luz de antorchas.
+- Escena de prueba: `Assets/Scenes/Tests Procedural Maps.unity` (la primera en Build Settings).
+  - MapBuilder (+ MapDebugHud, TorchPlacer, MapCulling, TorchOnlyLighting).
+  - Player (+ Health, CameraPivot con Interactor y PhysicsGrabber, CameraPivot/HandTorch/Torch).
+  - En Play solo hay luz de fuego (antorchas y braseros; `TorchOnlyLighting.IsTorchLight` = cualquier luz bajo un `Flammable` o la mano).
+- Tests de `TorchSetup.TestInScene` (2026-12-02), además de los de antorchas:
+  - Antorcha objeto: sueltas y braseros deterministas; E detecta la suelta; en la mano / guardar / sacar apagada / reencender en antorcha de pared y en brasero (a 0,6 m) / encender una de pared / lanzar / recoger / cambiar de antorcha.
+  - Daño: vida, muerte, revivir; explosión que daña lo de delante (67/100) y no lo de detrás de la pared, y prende una antorcha.
+  - No se prueba jugando (necesita simulación): golpes de objetos lanzados, el agarre físico y la sensación de los controles.
 - Resultados del test (2026-12-01):
   - 300 semillas sin fallos; entre 15 y 34 módulos, 22 de media.
   - Pisos sintéticos: 300/300 válidas, 228 con piso 1.
@@ -104,6 +218,8 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
   - Culling: 22/24 módulos visibles desde el spawn.
 
 ## Compilar y probar sin abrir el editor (Unity cerrado)
+Si Unity está abierto con P-Map, ciérralo tú mismo (el usuario lo autorizó, 2026-12-02): `CloseMainWindow()` y, si no se cierra, `Stop-Process` solo de ese proceso. Al acabar, vuelve a abrirlo.
+
 `"C:\Program Files\Unity\Hub\Editor\6000.3.10f1\Editor\Unity.exe" -batchmode -quit -nographics -projectPath <P-Map> -logFile <log>` y buscar `error CS` en el log. Con `-executeMethod` no hace falta `-quit`, porque el método llama a `EditorApplication.Exit`.
 
 ## Online
@@ -114,9 +230,9 @@ La información sobre cómo será el online está en el chat "Sistema online bas
 2. ~~Crear módulos grey-box validados.~~ Hecho (9, generados por código; sustituibles por ProBuilder/Blender).
 3. ~~First person controller.~~ Hecho: controlador propio (Starter Assets no hace falta).
 4. ~~Generador de layout con botón Generate y semilla.~~ Hecho, determinista y con test.
-5. ~~Puertas y tapones automáticos.~~ Hecho (marco fijo; la puerta física con red, más adelante).
+5. ~~Puertas y tapones automáticos.~~ Hecho: marco fijo + `DoorPlacer` (batientes y guillotinas). Falta su estado en red.
 6. ~~Varios pisos (código)~~: hecho, con sentido único, validación dirigida y `verticalPlugPrefab`. Faltan los módulos de escalera y agujero (los hace el usuario) y poner `floors` = 2-3 en el MapBuilder.
 7. Poblado: el plan de datos está hecho. Falta crear los objetos (loot, salida, enemigos) desde el host.
-8. Gameplay básico y primeras mecánicas: primera mecánica hecha, las antorchas. Falta su estado en red (`IgniteRequest`) y ajustar el contacto y el radio jugando.
+8. Gameplay básico y primeras mecánicas: hechos antorchas, fuego, coger/lanzar, vida/daño, antorcha como objeto y braseros. Siguiente: barril de pólvora, después cuerda + guillotina/jaula y placas de presión. Falta el estado en red (`Flammable.IgniteRequest`, `Health.DamageRequest`, objetos físicos simulados por el host) y ajustar valores jugando.
 9. ~~Culling + niebla.~~ Hecho (`MapCulling`).
 10. Unificar con el online del socio.

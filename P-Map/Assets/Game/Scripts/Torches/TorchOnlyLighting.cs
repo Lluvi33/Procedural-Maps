@@ -4,7 +4,7 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
 /// <summary>
-/// En Play deja como única luz la de las antorchas (de pared y de la mano):
+/// En Play deja como única luz la del fuego (antorchas y cualquier Flammable):
 /// - quita las luces que traigan los módulos en el mapa generado (las copias; los prefabs no se tocan),
 /// - apaga las demás luces de la escena (p. ej. la direccional),
 /// - pone la luz ambiente y los reflejos del cielo a negro.
@@ -84,6 +84,7 @@ public class TorchOnlyLighting : MonoBehaviour
         return n;
     }
 
+    /// <summary>Luz de un fuego del juego (antorchas, braseros... cualquier Flammable) o de la mano del jugador.</summary>
     public static bool IsTorchLight(Light l) =>
-        l.GetComponentInParent<WallTorch>(true) != null || l.GetComponentInParent<HandTorch>(true) != null;
+        l.GetComponentInParent<Flammable>(true) != null || l.GetComponentInParent<HandTorch>(true) != null;
 }

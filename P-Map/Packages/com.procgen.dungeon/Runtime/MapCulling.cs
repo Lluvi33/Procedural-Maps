@@ -165,8 +165,13 @@ namespace ProcGen
         {
             if (!force && _visible[i] == vis) return;
             _visible[i] = vis;
-            foreach (var r in _renderers[i]) if (r != null) r.enabled = vis;
-            foreach (var l in _lights[i]) if (l != null) l.enabled = vis;
+            // Lo que ha salido del módulo (una antorcha que alguien se ha llevado) ya no se oculta con él.
+            var inst = _builder.Instances.Count > i ? _builder.Instances[i] : null;
+            var root = inst != null ? inst.transform : null;
+            foreach (var r in _renderers[i]) if (r != null) r.enabled = vis || Left(r, root);
+            foreach (var l in _lights[i]) if (l != null) l.enabled = vis || Left(l, root);
         }
+
+        static bool Left(Component c, Transform root) => root != null && !c.transform.IsChildOf(root);
     }
 }

@@ -122,6 +122,19 @@ public class TorchPlacer : MonoBehaviour
     }
 
     /// <summary>Braseros siempre encendidos en salas al azar (otro flujo de la semilla). Son fijos: parte del mapa.</summary>
+    /// <summary>¿Está a menos de 'radius' (en horizontal) de un agujero del techo (DropLanding) del módulo?</summary>
+    static bool UnderHole(Module inst, Vector3 p, float radius)
+    {
+        foreach (var c in inst.GetConnectors())
+        {
+            if (c == null || c.type != ConnectorType.DropLanding) continue;
+            Vector3 d = c.transform.position - p;
+            d.y = 0f;
+            if (d.sqrMagnitude < radius * radius) return true;
+        }
+        return false;
+    }
+
     void PlaceBraziers(MapBuilder b)
     {
         if (brazierPrefab == null || braziers <= 0) return;
@@ -151,10 +164,15 @@ public class TorchPlacer : MonoBehaviour
                 var cell = shape.cells[rng.Range(shape.cells.Length)];
                 var top = inst.transform.TransformPoint(ProcGrid.CellToLocal(cell) + Vector3.up * 1.5f);
                 if (!Physics.Raycast(top, Vector3.down, out var hit, 3f, ~0, QueryTriggerInteraction.Ignore)) continue;
+                if (UnderHole(inst, hit.point, 2.1f)) continue;   // ahí cae quien baja por el agujero
                 pos = hit.point;
                 rot = Quaternion.Euler(0f, rng.Range(4) * 90f, 0f);
             }
+            if (WalkCheck.NearDoor(PropPlacer.DoorZones(b, m), pos, 0.45f)) continue;   // ni en el paso ni donde barre una puerta
+            var walk = PropPlacer.BuildWalk(b, m);
             var br = Instantiate(brazierPrefab, pos, rot, inst.transform);
+            Physics.SyncTransforms();
+            if (walk == null || !walk.Accept(br.gameObject)) { DestroyImmediate(br.gameObject); Physics.SyncTransforms(); continue; }
             br.name = $"Brazier_{Braziers.Count:00}";
             br.SetBurning(true, true);
             Braziers.Add(br);
@@ -194,7 +212,8 @@ public class TorchPlacer : MonoBehaviour
             var top = root.TransformPoint(ProcGrid.CellToLocal(cell) + offset + Vector3.up * 1.5f);
             found = Physics.Raycast(top, Vector3.down, out hit, 3f, ~0, QueryTriggerInteraction.Ignore)
                     && hit.collider.transform.IsChildOf(root) && hit.collider.GetComponentInParent<Flammable>() == null
-                    && !Occupied(hit.point + Vector3.up * 0.45f, 0.4f, b.MapRoot);
+                    && !Occupied(hit.point + Vector3.up * 0.45f, 0.4f, b.MapRoot)
+                    && !UnderHole(b.Instances[module], hit.point, 1.6f);
         }
         if (!found) return;
         var rot = Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(90f, 0f, 0f);   // tumbada

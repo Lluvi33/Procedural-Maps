@@ -1,7 +1,11 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-/// <summary>Reglas comunes del fuego: contagio por cercanía, estallidos (explosiones) y línea de visión.</summary>
+/// <summary>
+/// Reglas comunes del fuego: contagio por cercanía, estallidos (explosiones) y línea de visión.
+/// Un inflamable puede ser un punto (antorcha, barril) o un área redonda en el suelo (charco de aceite, brasas):
+/// su <see cref="Flammable.catchRadius"/>. Las distancias se miden entre los bordes de las áreas.
+/// </summary>
 public static class FireSystem
 {
     static readonly RaycastHit[] Hits = new RaycastHit[32];
@@ -11,21 +15,33 @@ public static class FireSystem
         Expose(source.FirePosition, source.spreadRadius, dt, Flammable.All, source);
 
     /// <summary>
-    /// Da 'dt' segundos de contacto a los inflamables a ≤ 'radius' de 'firePos' sin pared en medio.
-    /// Devuelve cuántos se pidieron encender. Se recorre al revés: encender algo puede destruir otra cosa (un barril).
+    /// Da 'dt' segundos de contacto a los inflamables a ≤ 'radius' del fuego en 'firePos' (o del borde del área de
+    /// 'source') sin pared en medio. Devuelve cuántos se pidieron encender.
+    /// Se recorre al revés: encender algo puede destruir otra cosa (un barril).
     /// </summary>
-    public static int Expose(Vector3 firePos, float radius, float dt, IList<Flammable> targets, Flammable source = null, bool lineOfSight = true)
+    /// <param name="sourceArea">Radio del fuego que contagia (si es un trozo de reguero, por ejemplo). Negativo = el de 'source'.</param>
+    /// <param name="fromSpill">Reguero desde el que se contagia (dentro de él no se mira la línea de visión).</param>
+    public static int Expose(Vector3 firePos, float radius, float dt, IList<Flammable> targets, Flammable source = null, bool lineOfSight = true,
+                             float sourceArea = -1f, OilSpill fromSpill = null)
     {
         int lit = 0;
-        float r2 = radius * radius;
+        float ra = sourceArea >= 0f ? sourceArea : source != null ? source.catchRadius : 0f;
+        // Los regueros de aceite no son Flammable (son muchos trozos): se exponen aparte.
+        if (ReferenceEquals(targets, Flammable.All))
+            for (int s = OilSpill.All.Count - 1; s >= 0; s--)
+            {
+                if (s >= OilSpill.All.Count) continue;
+                var sp = OilSpill.All[s];
+                if (sp != null) lit += sp.Expose(firePos, ra, radius, dt, fromSpill, source, lineOfSight);
+            }
         for (int i = targets.Count - 1; i >= 0; i--)
         {
             if (i >= targets.Count) continue;
             var t = targets[i];
             if (t == null || t == source || t.IsBurning || !t.canIgnite) continue;
             var p = t.FirePosition;
-            if ((p - firePos).sqrMagnitude > r2) continue;
-            if (lineOfSight && !Clear(firePos, p, source, t)) continue;
+            if (Gap(firePos, ra, p, t.catchRadius) > radius) continue;
+            if (lineOfSight && !Clear(Toward(firePos, ra, p), Toward(p, t.catchRadius, firePos), source, t)) continue;
             if (t.Expose(dt)) lit++;
         }
         return lit;
@@ -36,17 +52,46 @@ public static class FireSystem
     {
         targets = targets ?? Flammable.All;
         int lit = 0;
-        float r2 = radius * radius;
+        if (ReferenceEquals(targets, Flammable.All))
+            for (int s = OilSpill.All.Count - 1; s >= 0; s--)
+            {
+                if (s >= OilSpill.All.Count) continue;
+                if (OilSpill.All[s] != null) lit += OilSpill.All[s].Burst(center, radius);
+            }
         for (int i = targets.Count - 1; i >= 0; i--)
         {
             if (i >= targets.Count) continue;
             var t = targets[i];
             if (t == null || t == source || t.IsBurning || !t.canIgnite) continue;
             var p = t.FirePosition;
-            if ((p - center).sqrMagnitude > r2 || !Clear(center, p, source, t)) continue;
+            if (Gap(center, 0f, p, t.catchRadius) > radius || !Clear(center, Toward(p, t.catchRadius, center), source, t)) continue;
             if (Flammable.IgniteRequest(t)) lit++;
         }
         return lit;
+    }
+
+    /// <summary>
+    /// Distancia entre dos fuegos: puntos (radio 0) o discos horizontales de radio ra / rb.
+    /// En horizontal cuenta desde los bordes; en vertical, la diferencia de altura entera.
+    /// </summary>
+    public static float Gap(Vector3 a, float ra, Vector3 b, float rb)
+    {
+        Vector3 d = b - a;
+        float dy = Mathf.Abs(d.y);
+        d.y = 0f;
+        float h = Mathf.Max(0f, d.magnitude - ra - rb);
+        return Mathf.Sqrt(h * h + dy * dy);
+    }
+
+    /// <summary>Punto del disco (centro, radio r) más cercano a 'other', un poco por encima del suelo.</summary>
+    public static Vector3 Toward(Vector3 center, float r, Vector3 other)
+    {
+        if (r <= 0f) return center;
+        Vector3 d = other - center;
+        d.y = 0f;
+        float m = d.magnitude;
+        Vector3 p = m < 1e-4f ? center : center + d / m * Mathf.Min(r, m);
+        return p + Vector3.up * 0.15f;
     }
 
     /// <summary>True si no hay nada sólido entre a y b (ignora los colliders de los dos extremos).</summary>

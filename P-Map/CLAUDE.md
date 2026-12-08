@@ -57,9 +57,31 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
   - El generador avisa si el módulo inicial no tiene conectores o se sale de los pisos.
   - Bake: las losas finas (suelo de -0,2 a 0 y techo de 3,6 a 3,8) cuentan para el piso según su cara superior. El techo debe terminar como mucho en ~3,85.
 
+## Reparto del trabajo (2026-12-04)
+- **Usuario (este proyecto):** la mazmorra y todo lo que pasa en ella: el mapa y sus elementos, cómo funciona, y que esté viva e interactiva (fuego, aceite, braseros que caen, puertas, trampas, barriles, luz, mapa del juego).
+- **Jordi:** la lógica de gameplay: inventario, estadísticas, poderes y pergaminos, datos, cálculos, guardados y progresión.
+- **Monstruos:** dueño por decidir.
+- El personaje actual (`Health`, `FirstPersonController`, `HandTorch` con guardar/sacar, `Interactor`, `PhysicsGrabber`) es solo una **base para probar el mapa**: Jordi puede rehacerlo usándolo o no. No hacerlo crecer hasta convertirlo en sistemas de gameplay.
+- Frontera entre los dos:
+  - Lo que hace un objeto **en el mundo** (arder, derramarse, rodar, explotar) es del mapa. Lo que hace **en la bolsa** (si cabe, cuánto pesa, cuánto vale) es de Jordi.
+  - El mapa **avisa** (daño con `DamageInfo`, eventos, interfaces). Las consecuencias en el jugador (vida, estados, Necrosis) son de Jordi.
+  - El generador decide **dónde**; Jordi decide **qué**: loot, objeto del encargo, número de dificultad.
+  - Poderes de Jordi que afectan al mundo usan la API del mapa: `FireSystem.Burst`, `Hazards.Explosion`, `DungeonMap.RevealAll`...
+
 ## Contenido del juego (`Assets/`)
 - **LOS MÓDULOS LOS HACE EL USUARIO** (desde el 2026-12-01). No crear ni modificar módulos, definiciones, ModuleSet ni sus materiales. Ya ha editado `Room_Start` (textura de piedra) y `Room_Long`.
   - Excepción: `Corridor_Stairs` se creó porque lo pidió él (2026-12-03). Desde entonces es suyo como los demás: `StairsSetup` no lo toca si ya existe.
+- Sala con agujero (2026-12-04, petición: "créame una habitación con agujero en el suelo", con la condición inviolable de que el piso más bajo nunca tenga agujeros). `Assets/Game/Editor/HoleSetup.cs` (menú Tools → ProcGen → 5) crea, solo si no existen, `Room_Hole` y `Room_HoleLanding`. Desde entonces son del usuario, como los demás.
+  - `Room_Hole`: 2×2, agujero de 2,4 m en la celda (1,1) (conector DropDown en el centro de la celda, a ras de suelo), 4 puertas; tags Room y Hole; peso 1,0 (= probabilidad por piso, ver abajo), minDistance 4.
+  - `Room_HoleLanding`: 1×1 con puertas a los 4 lados y agujero en el techo (DropLanding a 4 m); tags Room y HoleLanding; peso 0,25.
+  - `PG_HolePlug` (losa de 2,42 × 2,42 m, `VerticalPlug`): se asigna como `verticalPlugPrefab` del set solo si está vacío. Tapa el agujero del suelo (DropDown) o del techo (DropLanding) que no se use.
+  - Regla inviolable en el generador (`LayoutGenerator.HoleIntoVoid`): un DropDown nunca puede dar por debajo del piso 0. Se comprueba en `Fits` (no se coloca) y en `Validate` (el mapa no es válido). Los mapas de un piso no tienen salas con agujero.
+  - Colocación: la sala con agujero y su sala de aterrizaje se ponen a la vez (`FindLanding`): la de abajo tiene que caber justo debajo del agujero y tener una puerta enfrentada a un hueco libre de algo ya puesto en el piso de abajo (así quien cae puede volver por ahí).
+    - Durante el crecimiento pasa poco (el piso de abajo aún no existe), así que tras crecer hay una pasada (`HolePass`): en cada piso con otro debajo, con probabilidad = peso de la sala (máx. 1), busca un hueco libre de ese piso donde quepan las dos. Con `targetRooms` se les reserva sitio (2 por piso, máx. 1/4) y lo que sobre se crece después.
+    - Los mapas de un piso no cambian (la pasada no gasta números del RNG).
+  - Debajo del agujero no se pone nada: `PropPlacer` (barriles, vasijas, cofres, mesas...) y `TorchPlacer` (braseros, antorchas sueltas) evitan la zona bajo un DropLanding.
+  - Test `HoleSetup.TestInScene`: 450 mapas de 1-3 pisos: nunca agujero en el piso 0 (tampoco forzando con peso 5 y sin límite de pisos), ninguno en mapas de un piso, todos válidos, todo agujero enlazado o tapado. En la escena: por el agujero se cae ~4 m al suelo de la sala de aterrizaje (sin objetos en medio), el borde del agujero es suelo y los tapados no dejan caer. Resultado: 61 salas con agujero en 300 mapas de varios pisos, 0 tapadas. `MultiFloorTest` comprueba también "agujero en el piso más bajo".
+  - Capturas: `map_<seed>_hole_top/below.png` (busca la primera semilla con agujero desde la de las capturas).
 - Escalera `Corridor_Stairs` (creada por `Assets/Game/Editor/StairsSetup.cs`, menú Tools → ProcGen → 4, solo si no existe):
   - Celdas (0,0,0) (0,0,1) (0,1,1) (0,1,2). Se entra por el sur abajo y se sale por el norte un piso más arriba, con conectores Normal (lleva puertas como cualquier pasillo).
   - Tags Corridor y Stairs, peso 0,6, minDistance 6, `forbiddenNeighborTags` Stairs. Materiales de los pasillos y 2 slots Torch.
@@ -86,7 +108,7 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
   - `DamageInfo` (cantidad, `DamageType` Generic/Fire/Crush/Explosion/Impact/Fall, punto, fuerza, origen) e `IPushable` (empujar sin Rigidbody: lo implementa `FirstPersonController`).
   - `Hazards` (estático): `Hit`, `Push` y `Explosion` (daño y empuje que bajan con la distancia, solo a lo que se ve desde el centro, prende fuego con `FireSystem.Burst`). Fuego amigo siempre.
 - `Assets/Game/Scripts/Doors`: sistema de puertas (2026-12-02).
-  - `DoorPlacer` (en el MapBuilder, `[ExecuteAlways]`): al generarse el mapa pone en cada conexión `Normal` una puerta batiente (45 %), una guillotina (15 %) o nada.
+  - `DoorPlacer` (en el MapBuilder, `[ExecuteAlways]`): al generarse el mapa pone en cada conexión `Normal` una puerta batiente (10 %), una guillotina (4 %) o nada (el usuario pidió menos puertas dos veces: 45/15 % → 20/7 % el 2026-12-04 → 10/4 % el 2026-12-07). `PlannedDoors` da las mismas tiradas sin crear nada (lo usan los que colocan objetos).
     - Flujo `Mix(seed, 5000 + attempt)`; tira siempre un número por conexión, así que una no cambia las demás.
     - Ninguna en las conexiones de la sala inicial (`keepStartRoomOpen`).
     - Si hay un módulo encima de la puerta, en vez de guillotina pone una batiente: la reja subida asomaría en el piso de arriba.
@@ -96,11 +118,15 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
     - `CeilingAbove`: altura del techo.
     - `FitBox`: estira una caja de alto.
   - `SwingDoor` (prefab `PG_SwingDoor`): Hinge (Rigidbody cinemático) → Leaf (BoxCollider) + herrajes.
-    - E la abre 90° hacia el lado contrario a ti, o la cierra.
-    - Se para si la hoja choca con algo fijo o un jugador y aparta los objetos sueltos (`Step` con OverlapBox).
-    - `IPushable`: una explosión la abre de golpe hacia el otro lado.
+    - F la abre 90° hacia el lado contrario a ti, o la cierra (a motor).
+    - Físicas (2026-12-04, petición del usuario: "que se abran con físicas, con un golpe o con un empujón"): `Hit(punto, impulso)` cambia la velocidad angular por el par en la bisagra (ΔL = r × J, inercia m·L²/3, `mass` 35 kg) y la puerta gira libre (`Free`): frena (`damping` 1,6/s + `friction` 40°/s²), rebota en los topes ±90° (`bounce` 0,25) y se para casi en seco si choca con algo.
+      - Empujarla andando (`BodyPusher` → `PushBy`): gira para que la hoja vaya a ×1,25 tu velocidad (no te frena) y sigue sola un poco.
+      - Objetos que chocan (`SwingDoorContact`, en la bisagra en Awake): su cantidad de movimiento ×1,3. Espada y hechizo Empujón: `Hit`.
+      - `IPushable` (explosión): `Hit` en el centro de la hoja con el empuje × `blastScale` 150.
+      - Golpear cerca de la bisagra apenas la mueve; en la punta, mucho. F vuelve a ponerla a motor.
+    - Se para si la hoja choca con algo fijo o un jugador y aparta los objetos sueltos (`Step` con OverlapBox). No cuenta lo que queda detrás de la hoja según gira (quien la empuja no la frena).
     - `Header`: relleno sobre el marco que solo se activa donde no hay pared encima.
-    - Online: `SwingDoor.SetTargetRequest`.
+    - Online: `SwingDoor.SetTargetRequest` y `SwingDoor.HitRequest` (estado = ángulo + velocidad angular).
   - `GuillotineDoor` (prefab `PG_Guillotine`): reja (Rigidbody cinemático + BoxCollider de todo el hueco) que empieza subida (`openHeight` 2,35).
     - Dos cuerdas (`Flammable`, prenden en 0,5 s y arden 1,5 s), por la cara interior del poste derecho, una a cada lado. Si se consume cualquiera, la reja cae con aceleración.
     - Al caer aplasta lo que tiene vida (`crushDamage` 70, Crush) y lo empuja. Aparta lo ligero; un objeto suelto de ≥ `jamMass` 15 kg la atasca encima de él.
@@ -116,7 +142,7 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
   - Pendiente: monstruos y puertas (NavMesh: las puertas se ponen después de hornear), cerraduras (ganzúas del vendedor de equipamiento), estado en red, y probar jugando los tiempos (cuerda, caída, manivela).
 - `Assets/Game/Scripts/Hazards`: barril de pólvora (2026-12-02).
   - `PowderBarrel` (prefab `PG_PowderBarrel`, 18 kg: Rigidbody + MeshCollider convexo + `Flammable` + `Health` 20 + `Grabbable`).
-    - Se lleva con clic derecho, lento por el peso.
+    - Se lleva manteniendo F, lento por el peso.
     - Su `Flammable` tiene el `firePoint` en el centro: se prende acercando un fuego a cualquier parte, a ≤ 0,5 m del centro.
     - La mecha es el `burnTime` (2,5 s). Al consumirse llama a `ExplodeRequest` (online).
     - Si su `Health` muere (otra explosión, aplastado por una guillotina, golpes), revienta a los `chainDelay` 0,15 s: reacción en cadena.
@@ -151,23 +177,109 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
     - Tras visitar la sala inicial se ve ella y no una lejana.
     - La puerta se dibuja como hueco y la pared sin puerta como pared.
     - Con F2 (`RevealAll`) se ve todo.
-- `IHoldInteractable` (en Interactor.cs): interacción manteniendo E (manivelas).
+- Mazmorra viva (2026-12-04), en `Assets/Game/Scripts/Fire`:
+  - Fuego en superficies: `Flammable.catchRadius` (> 0 = disco en el suelo).
+    - `FireSystem.Gap` mide entre bordes en horizontal y la altura entera en vertical: el aceite prende con fuego a ras de suelo (antorcha tirada, brasas, explosión, otro charco, alguien en llamas), no con la antorcha en la mano a 1,3 m.
+  - `FirePatch` (prefabs `PG_OilPuddle` y `PG_Embers`): disco que arde.
+    - Contagia (spreadRadius 0,6) y quema lo que tiene vida encima: 15 dps de tipo Fire, y lo deja en llamas 3 s.
+    - Se consume y desaparece (aceite 9 s, brasas 10 s).
+    - `SpawnOnFloor` lo pone en el suelo bajo un punto.
+    - Llamitas animadas (`OnFireFx` con `fillArea`) y luz con sombras Low.
+  - `TippingBrazier`: el brasero (`PG_Brazier`) ahora es un Rigidbody de 20 kg con el centro de masas alto y Grabbable.
+    - Cae con golpes, empujones, puertas o explosiones.
+    - Si se inclina más de 55° ardiendo, se apaga, vacía el cuenco (oculta "Coals") y suelta 16 carbones (`Ember`, prefab `PG_Ember`) con `EmberGroup.Scatter`:
+      salen del cuenco con la velocidad del cuenco al caer (`GetPointVelocity`) + cono ±40° hacia donde se vuelca a 0,5-2,4 m/s + algo hacia arriba; ignoran las colisiones con el brasero.
+    - `Ember`: Rigidbody pequeño (2 formas: redondo que rueda / trozo que da tumbos, `PM_Ember`), brillo por MaterialPropertyBlock (`M_Ember` emisivo), llamita vertical, `Flammable` (prende aceite, barriles...), arde ~10 s ±30 %, se apaga en el último 40 %, se queda negro 4 s y desaparece.
+    - `EmberGroup`: una luz (sombras) en el centro de los encendidos, quema a quien pisa uno (10 dps, OnFire 2 s), se destruye sin carbones. Sustituye al disco de brasas (`PG_Embers`, borrado).
+    - Test: 16 carbones con `Physics.Simulate` 3 s: se reparten (~0,9 m de media, hasta ~5 m), todos hacia donde cae, en el suelo; queman al que pisa, prenden aceite, se consumen.
+    - Online: `SpillRequest`.
+  - `OilJar` (`PG_OilJar`, 4 kg, Health 5, Grabbable): se rompe con un choque a ≥ 6 m/s (lanzarla sí, soltarla no), con daño o aplastada, y derrama un charco.
+    - Si se rompe por fuego o explosión, el charco sale ardiendo.
+    - Online: `BreakRequest`.
+  - `OnFire` ("en llamas"): efecto para cualquier objeto, con `OnFire.Apply(go, segundos)`.
+    - Muestra llamitas alrededor (prefab `Resources/OnFireFx`) y luz.
+    - Contagia desde abajo: prende el aceite que pisa y la mecha de su propio barril.
+    - Daña su Health: 6 dps, tipo Fire.
+    - El jugador no ve sus propias llamas: ve un borde naranja en la pantalla.
+    - Lo ponen los charcos y brasas ardiendo (3 s), las explosiones cercanas (4 s) y el barril con la mecha encendida (visual, sin daño).
+    - Eventos `Started` / `Ended` para el gameplay de Jordi; online: `ApplyRequest`.
+  - `PropPlacer` (sustituye a `BarrelPlacer`, mismo GUID de script): lista de entradas (prefab, cantidad, una en la sala inicial, tipo de slot, radio libre).
+    - Flujo `Mix(seed, 6000 + 97·entrada + attempt)`.
+    - Ahora: 5 barriles + 1 y 7 vasijas + 1. `SlotType.OilJar` añadido al final.
+  - Tests (`HazardSetup.TestLivingDungeon`), todos sobre un suelo de prueba:
+    - la vasija rota deja un charco apagado;
+    - el charco no prende con la antorcha en la mano y sí con una antorcha tirada al lado;
+    - quema a quien está encima, no al de fuera, y lo deja en llamas;
+    - contagia al charco de al lado y prende un barril encima, que se ve en llamas;
+    - una explosión convierte una vasija en charco ardiendo;
+    - el brasero de pie no vuelca y tumbado deja brasas;
+    - alguien en llamas recibe daño y prende el aceite que pisa;
+    - una vasija en llamas acaba en un charco ardiendo.
+  - Aceite derramado (`OilSpill`, prefab `PG_OilSpill`). Historia: v1-v4 (2026-12-04) eran regueros dibujados (trozos/cintas); el usuario mandó fotos de simulaciones reales de agua sobre suelo irregular (charcos de borde fractal con islas y gotas, lenguas alargadas cuesta abajo con 2,6-5,5 % de pendiente, salpicaduras) y se rehízo como líquido.
+    - v5 (2026-12-04): rejilla de 4 cm (`cellSize`) alineada con el mundo; el aceite moja celdas.
+      - Avance tipo "invasión": siempre moja la celda del borde que menos cuesta (montículo determinista). Coste = altura del suelo (`FloorSlope.Height`) + lo que cuesta mojar ese punto (`wetting` 7 mm × Perlin a 45/16/7 cm + grano por celda) + manchas difíciles (`drySpots`) − golpe al caer (`impact`, radio `splashRadius` 0,34 m) + resistencia por alejarse (`flowResistance` 0,031 m/m + 0,003 m/m²).
+      - La resistencia lineal está justo por encima de la pendiente (3-3,5 %): se alarga cuesta abajo (largo/ancho ~1,5) sin irse en un hilo; sin ella corría en un hilo hasta el borde de la rejilla, con mucha salía redondo. La cuadrática lo frena lejos.
+      - `Repels`: manchas que no se mojan (Perlin 30 cm > 0,7 dentro de una máscara a 70 cm) → agujeros dentro del charco.
+      - Volumen: `unitVolume` 0,08 l por unidad (vasija 45 ≈ 3,6 l), cada celda gasta `averageDepth` 1,6 mm → ~2,3 m². Rejilla de ±(1,6 + 1,3·√área) m, máx. `maxReach` 4.
+      - Regueros largos (`Runners`, tras probarlo el usuario: "que se extienda más con algún reguero más largo, uno o dos casi en la misma dirección"): `runnerShare` 17 % (×0,75-1,25) del aceite se reserva; 1 reguero (40 %) o 2 (60 %, el 2.º a 10-25° del 1.º, 62/38 del aceite). Salen del borde del charco cuesta abajo (±20°), siguen la pendiente con inercia (7°/celda) y serpenteo Perlin ±25°, rodean obstáculos (±25/50/75°), se afinan de 1,4-2,3 a 0,55 celdas de radio y se paran a 4 celdas del final de la rejilla (si no, la recorrían por el borde). Lo que no lleven vuelve al charco. Rejilla +0,8 m para ellos (`maxReach` 4).
+      - Salpicaduras (`Splatter`, tras extenderse): 10-24 gotas (1-3 celdas) y regueritos (cápsulas que se afinan) a 4-36 cm más allá del borde, más hacia la velocidad con la que cayó (`Begin(..., inertia)`; la vasija pasa su `linearVelocity`). No saltan paredes (rayo a 5 cm). Van justo detrás de la primera celda en el orden (en Play se ven a la vez que cae).
+      - Espesor: distancia al borde (chamfer) → 0,8 mm en el borde a 4 mm dentro (±30 % Perlin). Arde más lo grueso.
+      - Celdas: `Free` (suelo a ±6 cm de donde cayó, nada encima: OverlapBox a 2-8 cm; no cuentan jugadores ni objetos sueltos de < 10 kg) se mira la primera vez y se guarda. Si cae encima de algo, empieza en el hueco libre más cercano (`NearestFree`).
+      - Malla: celdas mojadas → suavizado 1-2-1 dos veces → marching squares (iso 0,2) → contorno suave; altura = suelo + 2 mm + espesor; normales de la pendiente del espesor (brillo en bordes). UInt32.
+      - En Play (vasija): el derrame se calcula entero al momento y se "revela" en orden (frente a 1,5 × lo que falta por segundo, mín. 45 celdas/s: deprisa y frenando); cada celda aparece en 0,35 s.
+      - `AddOil(cantidad, dónde)`: la vasija que vierte; el chorro moja donde cae (golpe pequeño) y sigue extendiéndose. `Covers(p)`: dentro de la rejilla (margen 35 cm) → mismo derrame; si no, otro.
+    - Fuego por celdas: `IgniteRequest(spill, celda de la rejilla)` → `IgniteCell`. Programa las de alrededor (hasta `fireJump` 22 cm, saltos a gotas ×1,8 más lentos) a `fireRunSpeed` 1,3 m/s con ±25 %; montículo de tiempos.
+      - Arde `burnTime` 7 s × (0,45-1 según espesor); se consume (desaparece de la malla al final).
+      - Llamas por bloques de 5×5 celdas (esferas con `flameMaterial`, tamaño según lo que arde), luz por bloque de 32 celdas.
+      - Fuera: `FireSystem.Expose` desde el centro de cada bloque ardiendo +30 cm (prende el barril de al lado). Daño 15 dps y OnFire a quien tenga aceite ardiendo debajo (±15 cm).
+      - Entrante (`Expose`): contacto acumulado del derrame; a `igniteTime` prende la celda más cercana. `Burst`: una celda por bloque al alcance.
+    - `FireSystem.Expose` y `Burst` exponen también todos los `OilSpill.All` cuando los objetivos son `Flammable.All`.
+    - Derrames del mapa: entrada `OilSpill` del PropPlacer (3 por mapa, `placedAmount` 38-62), hechos al momento con la semilla (`IPlacedProp.OnPlaced`), deterministas. Si caen junto al punto bajo, usan la inclinación general.
+    - Vasija rota: `OilJar.SpillAt`. La semilla sale de la posición. Online: el derrame se genera igual en todos con la misma semilla.
+    - Consultas para tests: `CellCount`, `CellPosition/Burning/Burnt/Depth/Index(k)`, `WetArea`, `EdgeCellCount`, `HoleCells`, `DropletCells`, `BlockInfo`.
+    - Ojo: los valores por defecto viven en el prefab; al cambiarlos en el código hay que usar `-rebuildParts`.
+  - `FloorSlope` (estático): suelo invisible para los líquidos (`Height(p, low, tiltDir)`; `Downhill` = menos su gradiente).
+    - Cada módulo tiene un punto bajo; por defecto, un sitio al azar con la semilla.
+    - `PropPlacer.Entry.attractsOil` (barriles 0,25): a veces el barril es el punto bajo de su sala y el aceite le llega.
+    - Cono hacia el punto bajo (`pull` 0,035, redondeado en 0,6 m); sin punto bajo, plano inclinado (`tilt` 0,03, dirección `Mix(seed, 7200 + módulo)`). El derrame fija punto bajo e inclinación al caer (sin saltos entre módulos).
+    - Encima: `bumps` 0,03 a 2,6 m, `fineBumps` 0,008 a 0,8 m y `roughness` 4 mm a 22 cm + 2,4 mm a 9 cm. `TestLowPoint` / `TestTilt` para los tests. Lo configura `PropPlacer.Place`.
+  - Vasija que vierte (`OilJar`, 2026-12-04): lleva `Oil` (= `spillLength` 45). Inclinada ≥ `pourAngle` 55° vierte por la boca (`mouth`) a 3-14/s según lo boca abajo que esté (`Pour(dt)`, en Update).
+    - Echa chorritos de ~2 con `AddOil(cantidad, boca)` al mismo derrame mientras la boca siga dentro de su rejilla; si no, otro. Al romperse derrama lo que le quede. Online: `PourRequest`.
+  - `BodyPusher` (Interaction, en el jugador junto al CharacterController; lo añade `TorchSetup.SetupScene`): al chocar andando empuja lo que tiene física (`OnControllerColliderHit`), hasta 320 N, a 0,8 m de los pies, así que lo alto se vuelca. Lo agarrado no.
+  - PropPlacer: `inCorridors` (salas y pasillos; barriles, vasijas y derrames aparecen en los dos). `SlotType.OilSpill` añadido al final.
+  - Tests del aceite (`TestLivingDungeon` y `TestInScene`):
+    - vasija rota: ≥ 300 celdas, llega a ≥ 1,2 m, su centro se desplaza hacia el punto bajo, algo cuesta arriba, borde ≥ 1,4× el de un círculo, con gotas, por el suelo;
+    - forma (suelo aparte en x 1100, 3 % hacia +z): 6 vertidos alargados cuesta abajo, también algo cuesta arriba, borde irregular, con islas y gotas;
+    - vasija de pie no vierte, tumbada sí y por la boca, y movida el chorro moja donde cae;
+    - empujón (`BodyPusher.PushBody` + `Physics.Simulate` con `SimulationMode.Script`, se restaura): vuelca una vasija y luego vierte;
+    - no prende con la antorcha en la mano y sí con una tirada;
+    - el fuego cubre ≥ 90 % del aceite (las gotas lejanas pueden quedarse), y tarda ≥ 1 s;
+    - aceite hacia un barril (punto bajo) llega a él y le prende la mecha;
+    - no atraviesa una pared (y llega a ella);
+    - el mismo derrame sale igual;
+    - los derrames del mapa tienen ≥ 200 celdas y son deterministas;
+    - nada cierra el paso (ver «Paso libre» en Cofres y mesas).
+  - Ideas siguientes: el aceite resbala (tocaría el controlador del jugador: hablarlo con Jordi), puertas y cajas de madera que arden, humo.
+- `IHoldInteractable` (en Interactor.cs): interacción manteniendo F (manivelas).
 - `Assets/Game/Scripts/Interaction`:
   - `IInteractable` + `Interactor` (en CameraPivot): E usa lo que miras a ≤ 2,5 m; dibuja punto de mira y "[E] ...".
   - `Grabbable` (necesita Rigidbody) + `PhysicsGrabber` (en CameraPivot): agarre físico estilo R.E.P.O.
-    - Mantén clic derecho para sujetar; rueda para acercar o alejar; clic izquierdo lanza; soltar el clic derecho lo deja caer.
+    - Mantén F para sujetar; rueda para acercar o alejar; clic izquierdo lanza; soltar la F lo deja caer.
+    - Si lo que miras se usa con F (antorcha suelta, manivela...), la F es para eso y no se agarra.
     - Lo pesado va más lento (`comfortableMass` 5 kg, `maxMass` 60 kg). Se suelta si se atasca a más de 1,6 m del punto de agarre.
     - Un `Grabbable` que choca a más de 6 m/s daña la `Health` de lo que golpea y lo empuja; no daña durante 0,4 s a quien lo lanzó.
-- `FirstPersonController`: se puede empujar (`IPushable`) y expone `Velocity`. Al bajar rampas y escaleras se pega al suelo (`SlopeStick`), sin cambiar la caída desde un borde. Si su `Health` muere, deja de moverse y la cámara cae al suelo (hasta que haya fantasmas). `MapDebugHud` revive al jugador con F5/F6 y muestra la vida.
+- `FirstPersonController`: `fieldOfView` (2026-12-07, petición del usuario: FOV ajustable; vertical, 40-120, por defecto 75) se aplica a la cámara del CameraPivot al empezar, al cambiarlo en el inspector y en Play. Se puede empujar (`IPushable`) y expone `Velocity`. Al bajar rampas y escaleras se pega al suelo (`SlopeStick`), sin cambiar la caída desde un borde. Si su `Health` muere, deja de moverse y la cámara cae al suelo (hasta que haya fantasmas). `MapDebugHud` muestra la vida y, al morir, un aviso grande con la causa (último daño: fuego, espadazo...) y la escribe en la consola ("[Jugador] Muerto por ..."); Intro levanta al jugador ahí mismo (apagado), F5/F6 en un mapa nuevo.
+  - Rescate: si cae 25 m (`rescueDrop`) por debajo del último suelo firme (guardado cada 0,25 s), vuelve allí y avisa en la consola ("[Jugador] Se ha salido del mapa"). `Teleport(pos)` mueve al jugador con el CharacterController.
+  - 2026-12-04 el usuario dijo "me caigo de golpe y ya no puedo jugar más" sin saber por qué: lo más probable es la muerte (la cámara cae al suelo) sin aviso. Con el aviso y el log ya se verá la causa; si es otra cosa (salirse del mapa), queda el rescate.
 - `Assets/Game/Scripts/Torches`: sistema de antorchas.
   - `WallTorch`: antorcha de pared; el fuego es su `Flammable` (radio 0,5, 0,3 s). Tiene `IsLit`, `SetLit`, `Fire`, `Flame`, `Id` estable y lista `All`.
   - `TorchItem` (prefab `PG_Torch`: Rigidbody 1 kg + CapsuleCollider + Flammable + Grabbable): estados World / Held / Stored.
     - En la mano va sin física ni colisión.
     - Guardada se apaga y se oculta.
-    - Se recoge con E.
+    - Se recoge con F.
     - `staysLitWhenThrown` (por defecto true; el diseño lo tiene pendiente de validar).
-  - `HandTorch`: la mano (CameraPivot/HandTorch) que sujeta un `TorchItem`; `startingTorch` es una PG_Torch hija.
-    - Controles: clic izquierdo alzar (no mientras agarras algo), Q lanzar, G soltar, R guardar/sacar.
+  - `HandTorch`: la mano derecha (CameraPivot/HandTorch) que sujeta un `TorchItem`; `startingTorch` es una PG_Torch hija.
+    - Controles: mantén clic derecho alzar (no mientras agarras algo), Q lanzar, G soltar, R guardar/sacar.
     - Coger otra con una en la mano suelta la que llevas.
     - Al morir se cae la antorcha. En un mapa nuevo recupera la suya encendida (`recoverOnNewMap`, para pruebas).
     - Se retira si va a atravesar una pared (SphereCast; ignora al jugador y los objetos sueltos).
@@ -221,14 +333,45 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
   - `M_Grid` es el material por defecto de las piezas nuevas de ProBuilder (preferencia `mesh.userMaterial`, puesta por reflexión en ProjectSetup).
   - Pendiente antes de una build: comprobar que los prefabs con ProBuilderMesh se ven en la build. Si no, exportar las mallas como assets o desactivar "Strip ProBuilder scripts".
   - Medidas grey-box: altura libre 3,6 m, paredes de 0,2, hueco de puerta 2 × 2,5 m, pasillo de 2 m de ancho libre.
-- Escena de prueba: `Assets/Scenes/Tests Procedural Maps.unity` (la primera en Build Settings).
+- Cofres y mesas (2026-12-04, petición: "cofres repartidos por el mapa (dentro del spawn que tenemos) con un 25 % de item; mesas también con 25 %, pueden aparecer varias por habitación"). Prefabs y test en `Editor/LootSetup.cs`; los coloca `PropPlacer`.
+  - `LootChest` (`PG_Chest`, 0,8 × 0,5 m, hueco con paja dentro): en cada punto de loot del plan de poblado (`atLootSlots`, ~10 por mapa) + uno en la sala inicial para probar. Girado a 90° con el módulo y de espaldas a la pared más cercana (`wallGap` 0,3 m) si cabe.
+    - Lo que lleva sale de la semilla al colocarlo (`OnPlaced`, `itemChance` 0,25). F abre la tapa (105°) y, si lleva algo, aparece encima de la paja; se coge con F. Abierto no se cierra.
+    - Enganches: `LootChest.OpenRequest` (online: lo decide el host) y `LootChest.Opened`.
+  - `LootTable` (`PG_Table`, 1,4 × 0,8 m, tablero a 0,8 m): entre 0 y 2 por sala (`perRoom`), + una en la sala inicial. Con `itemChance` 0,25 tiene un objeto encima en un sitio al azar del tablero.
+  - `LootPool` (`Assets/Game/Loot/LP_Default.asset`, pesos): bolsa de oro 40, poción 25, gema 20, pergamino Bola de fuego 8, pergamino Empujón 7. Se crea si no existe y no se pisa. Qué objetos hay y su valor es de Jordi.
+  - `LootItem` (`PG_Loot_Gold/Gem/Potion`): objeto de relleno con Rigidbody; F lo coge → `LootItem.PickedUp` (para el inventario de Jordi) y desaparece. `PickupRequest` para online. Los pergaminos (`PG_Scroll_*`) son `SpellPickup`.
+  - `PropPlacer.Entry` nuevos: `atLootSlots`, `perRoom`, `snapRotation`, `wallGap`, `clearBox` (hueco libre como caja girada, para muebles anchos).
+  - `Supported`: los muebles con `clearBox` necesitan suelo del módulo bajo las 4 esquinas (no al borde de un agujero).
+  - Paso libre (2026-12-07, queja del usuario: "por el placement de los objetos has jodido la jugabilidad: bloquean zonas, no permiten abrir puertas"). Vale para todo lo que tiene collider sólido (no para los derrames de aceite) y para los braseros del `TorchPlacer`:
+    - Zonas de puerta (`WalkCheck.NearDoor`, solo conexiones usadas): hueco libre |x| ≤ 1,1 y |z| ≤ 1,3 m (+ radio del objeto) en los ejes del conector; con puerta (según `DoorPlacer.PlannedDoors`) |x| ≤ 1,2 y |z| ≤ 2,2 m, lo que barre la hoja hacia cualquier lado. Se mira también tras arrimarlo a la pared.
+    - `WalkCheck`: rejilla de 25 cm por módulo de un piso; un punto es pisable si cabe el jugador (cápsula r 0,35 de 0,4 a 1,7 m) con suelo del módulo debajo. No cuentan puertas, triggers ni objetos sueltos de < 5 kg. Al poner cada objeto: las puertas usadas, el spawn y el punto de caída de un agujero siguen unidos, y se llega a él (punto pisable a ≤ 1,2 m). Si no, se quita.
+    - En módulos de más de un piso (escaleras) no se pone nada que estorbe; en pasillos casi nada cabe fuera de las zonas de puerta.
+    - Test (`HazardSetup.TestInScene`, sustituye al de "objetos en pasillos"): 12 mapas, en cada módulo nada aislado con todo puesto (`BuildWalk(...).Separated == 0`) y ningún objeto ni brasero en una zona de puerta. Resultado: 228 módulos, ~26 objetos que estorban por mapa; cofres 128 en 127 puntos de loot, mesas 76 en 12 mapas (antes 97).
+  - `PropPlacer` ya no apila objetos: el suelo se busca ignorando lo ya colocado (antes una mesa podía quedar encima de una vasija).
+  - Test (`LootSetup.TestInScene`, 12 mapas): cofres en ≥ 70 % de los puntos de loot y en el suelo; ~2/3 contra la pared; mesas en todos los mapas y salas con 2; nada se solapa; llevan algo el 23 % (esperado 15-35 %) con variedad; determinista; abrir (tapa, sale dentro, se alcanza con el rayo de la mano, no se reabre), coger, cofre vacío no saca nada.
+- Controles (2026-12-04). Decisión: todos llevan espada siempre y encuentran hechizos por el mapa; tiene que ser ágil, así que nada de cambiar de objeto para pelear. El usuario dejó elegir ("tú haz; si no me gusta te tocará currar").
+  - Esquema elegido por el usuario (2026-12-04, "espada en el clic izquierdo antorcha en el derecho"; yo había propuesto hechizos en el clic derecho):
+  - Clic izquierdo: espada. Clic derecho (mantener): alzar la antorcha. E: lanzar el hechizo elegido. Rueda / 1-9: elegir hechizo.
+  - Manos (2026-12-04, "espada en la izquierda antorcha en la derecha"): espada a la izquierda de la pantalla (barre de izquierda a derecha), antorcha a la derecha. Antorcha: clic derecho alzar, Q lanzar, G soltar, R guardar. F: usar/abrir (pulsar) y agarrar con físicas (mantener; clic izquierdo lanza lo agarrado, la rueda lo acerca/aleja).
+  - Reparto: esto es la capa de prueba (entrada + cómo toca el mundo). Qué hechizos hay, daño, maná, combos y loot son de Jordi; enganches: `HandSword.SwingRequest` / `HitDone`, `SpellBar.CastRequest` / `Changed` / `Casted`, `Spell` (heredar), `SpellPickup`.
+- `Assets/Game/Scripts/Player/HandSword` (CameraPivot/HandSword, la crea `Editor/PlayerSetup.cs` con cubos):
+  - Espadazo de 0,28 s que golpea a los 0,09 s; espera 0,38 s entre golpes.
+  - Golpea en un arco de ±55° a ≤ 1,9 m, una vez por objeto y sin atravesar paredes: daño 20 (`DamageType.Slash`), empuje 7 N·s a lo suelto, `SwingDoor.Hit` 70 N·s, `IPushable`.
+  - Con algo agarrado no golpea (el clic izquierdo lo lanza).
+- `Assets/Game/Scripts/Spells`:
+  - `Spell` (ScriptableObject abstracto: nombre, color, `cooldown`, `Cast(SpellCaster)`) y `SpellBar` (en CameraPivot): 9 ranuras, `Add` (sin repetir, primera libre), `Select`, `Cycle` (salta las vacías), espera por ranura, ranuras dibujadas abajo con el tiempo de espera. Con algo agarrado la rueda no cambia de hechizo.
+  - Hechizos de prueba en `Assets/Game/Spells` (se crean si no existen; no se pisan): `SP_Firebolt` (`FireboltSpell` + `Firebolt`: bola a 18 m/s que avanza con SphereCast; al chocar `FireSystem.Burst` 0,7 m, daño 10 de fuego y `OnFire` 3 s) y `SP_Push` (`PushSpell`: cono ±35° a 4,5 m; lanza lo ligero, apenas mueve lo pesado, abre puertas de golpe, empuja jugadores; sin daño).
+  - `SpellPickup`: hechizo tirado por el mapa; F lo mete en la barra. Aún no se coloca en el mapa (es loot).
+  - El personaje de prueba empieza con los dos (`startingSpells`).
+ (la primera en Build Settings).
   - MapBuilder (+ MapDebugHud, TorchPlacer, MapCulling, TorchOnlyLighting).
-  - Player (+ Health, CameraPivot con Interactor y PhysicsGrabber, CameraPivot/HandTorch/Torch).
+  - Player (+ Health, CameraPivot con Interactor, PhysicsGrabber y SpellBar, CameraPivot/HandTorch/Torch, CameraPivot/HandSword).
   - En Play solo hay luz de fuego (antorchas y braseros; `TorchOnlyLighting.IsTorchLight` = cualquier luz bajo un `Flammable` o la mano).
 - Tests de `TorchSetup.TestInScene` (2026-12-02), además de los de antorchas:
   - Antorcha objeto: sueltas y braseros deterministas; E detecta la suelta; en la mano / guardar / sacar apagada / reencender en antorcha de pared y en brasero (a 0,6 m) / encender una de pared / lanzar / recoger / cambiar de antorcha.
   - Daño: vida, muerte, revivir; explosión que daña lo de delante (67/100) y no lo de detrás de la pared, y prende una antorcha.
   - No se prueba jugando (necesita simulación): golpes de objetos lanzados, el agarre físico y la sensación de los controles.
+- Tests de `PlayerSetup.TestInScene` (2026-12-04): la espada daña lo de delante y no lo de detrás ni tras una pared, empuja, espera entre golpes y abre una puerta; la barra añade sin repetir, recoge un `SpellPickup`, la rueda salta ranuras vacías; el Empujón abre una puerta y lanza un objeto ligero, y espera su tiempo; la bola de fuego prende una antorcha apagada, quema lo que tiene vida y desaparece. Las puertas (`DoorSetup`): empujada andando a 4 m/s se abre ~90° sin frenarte; golpe flojo / fuerte / junto a la bisagra; desde el otro lado al revés; F vuelve a motor.
 - Resultados del test (2026-12-01):
   - 300 semillas sin fallos; entre 15 y 34 módulos, 22 de media.
   - Pisos sintéticos: 300/300 válidas, 228 con piso 1.
@@ -250,7 +393,7 @@ La información sobre cómo será el online está en el chat "Sistema online bas
 3. ~~First person controller.~~ Hecho: controlador propio (Starter Assets no hace falta).
 4. ~~Generador de layout con botón Generate y semilla.~~ Hecho, determinista y con test.
 5. ~~Puertas y tapones automáticos.~~ Hecho: marco fijo + `DoorPlacer` (batientes y guillotinas). Falta su estado en red.
-6. ~~Varios pisos (código)~~: hecho, con sentido único, validación dirigida y `verticalPlugPrefab`. Escalera hecha y la escena de prueba con `floors` = 2 (2026-12-03). Faltan los módulos de agujero (solo bajada).
+6. ~~Varios pisos (código)~~: hecho, con sentido único, validación dirigida y `verticalPlugPrefab`. Escalera hecha y la escena de prueba con `floors` = 2 (2026-12-03). Sala con agujero y sala de aterrizaje hechas (2026-12-04).
 7. Poblado: el plan de datos está hecho. Falta crear los objetos (loot, salida, enemigos) desde el host.
 8. Gameplay básico y primeras mecánicas: hechos antorchas, fuego, coger/lanzar, vida/daño, antorcha como objeto y braseros. Siguiente: barril de pólvora, después cuerda + guillotina/jaula y placas de presión. Falta el estado en red (`Flammable.IgniteRequest`, `Health.DamageRequest`, objetos físicos simulados por el host) y ajustar valores jugando.
 9. ~~Culling + niebla.~~ Hecho (`MapCulling`).

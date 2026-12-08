@@ -17,6 +17,10 @@ public class FirstPersonController : MonoBehaviour, IPushable
     public float mouseSensitivity = 0.1f;
     [Tooltip("Cuánto frena un empujón en el suelo (por segundo).")]
     public float pushDrag = 6f;
+    [Tooltip("Si cae esto por debajo del último suelo que pisó, se le devuelve allí (se ha salido del mapa).")]
+    public float rescueDrop = 25f;
+    [Tooltip("Campo de visión vertical de la cámara (grados). 75 vertical ≈ 106 horizontal en 16:9. Se puede cambiar en Play.")]
+    [Range(40f, 120f)] public float fieldOfView = 75f;
 
     CharacterController _cc;
     Health _health;
@@ -25,6 +29,25 @@ public class FirstPersonController : MonoBehaviour, IPushable
     Vector3 _push;
     float _deadBlend;
     Vector3 _pivotHeight;
+    Vector3 _safePos;
+    bool _hasSafe;
+    float _safeTimer;
+
+    /// <summary>Se ha salido del mapa y se le ha devuelto al último suelo (para tests y avisos).</summary>
+    public event System.Action<Vector3> Rescued;
+
+    /// <summary>Mueve al jugador (el CharacterController no deja cambiar la posición directamente).</summary>
+    public void Teleport(Vector3 pos)
+    {
+        bool on = _cc.enabled;
+        _cc.enabled = false;
+        transform.position = pos;
+        _cc.enabled = on;
+        _verticalSpeed = 0f;
+        _push = Vector3.zero;
+        _safePos = pos;
+        _hasSafe = true;
+    }
 
     /// <summary>Velocidad actual (la usa la antorcha al lanzarla).</summary>
     public Vector3 Velocity { get; private set; }
@@ -36,7 +59,19 @@ public class FirstPersonController : MonoBehaviour, IPushable
         _cc = GetComponent<CharacterController>();
         _health = GetComponent<Health>();
         if (cameraPivot != null) _pivotHeight = cameraPivot.localPosition;
+        ApplyFov();
     }
+
+    Camera _cam;
+
+    /// <summary>Pone el FOV en la cámara del jugador (en el CameraPivot).</summary>
+    public void ApplyFov()
+    {
+        if (_cam == null && cameraPivot != null) _cam = cameraPivot.GetComponent<Camera>();
+        if (_cam != null && !Mathf.Approximately(_cam.fieldOfView, fieldOfView)) _cam.fieldOfView = fieldOfView;
+    }
+
+    void OnValidate() => ApplyFov();
 
     void OnEnable() => SetCursorLocked(true);
 
@@ -54,6 +89,7 @@ public class FirstPersonController : MonoBehaviour, IPushable
 
     void Update()
     {
+        ApplyFov();
         var kb = Keyboard.current;
         var mouse = Mouse.current;
         if (kb == null || mouse == null) return;
@@ -107,6 +143,27 @@ public class FirstPersonController : MonoBehaviour, IPushable
         // Pegado al suelo al bajar escaleras y rampas (si no, baja a saltitos y no responde al salto).
         if (grounded && _verticalSpeed <= 0f) move.y -= SlopeStick(move, _cc.slopeLimit);
         if (_cc.enabled) _cc.Move(move * Time.deltaTime);
+        CheckFallOut(grounded);
+    }
+
+    /// <summary>
+    /// Guarda dónde pisaba firme (cada 0,25 s) y, si cae muy por debajo (se ha colado por un hueco del mapa),
+    /// lo devuelve allí en vez de dejarle cayendo para siempre.
+    /// </summary>
+    void CheckFallOut(bool grounded)
+    {
+        _safeTimer -= Time.deltaTime;
+        if (grounded && _cc.isGrounded && _safeTimer <= 0f)
+        {
+            _safeTimer = 0.25f;
+            _safePos = transform.position;
+            _hasSafe = true;
+        }
+        if (!_hasSafe || transform.position.y > _safePos.y - rescueDrop) return;
+        var from = transform.position;
+        Debug.LogWarning($"[Jugador] Se ha salido del mapa en {from}: vuelve a {_safePos}.");
+        Teleport(_safePos + Vector3.up * 0.1f);
+        Rescued?.Invoke(from);
     }
 
     /// <summary>Velocidad hacia abajo que hace falta para no despegarse de la rampa más empinada que se puede pisar.</summary>

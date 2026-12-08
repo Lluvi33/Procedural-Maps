@@ -51,6 +51,7 @@ MonoBehaviour:
   flame: {fileID: 3485408773159259168}
   firePoint: {fileID: 1617033227663452728}
   startBurning: 0
+  catchRadius: 0
   canIgnite: 1
   igniteTime: 0.3
   spreadsFire: 1

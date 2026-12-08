@@ -247,6 +247,52 @@ public static class DoorSetup
         Run(10);
         if (d.Angle < 45f) Fail($"una explosión no la abre (ángulo {d.Angle:0})");
 
+        // Físicas: empujarla andando la abre hacia el otro lado, sin frenar a quien empuja, y sigue sola un poco.
+        d.SetTarget(0f, 1000f);
+        Run(5);
+        var front = d.transform.position + Vector3.forward * 0.1f + Vector3.up * 1f;
+        d.PushBy(front, Vector3.back * 4f);   // anda hacia -Z a 4 m/s, a 0,95 m de la bisagra
+        if (!d.Free || d.AngularSpeed <= 0f) Fail($"empujarla andando no la mueve (vel. {d.AngularSpeed:0})");
+        float tip = d.AngularSpeed * Mathf.Deg2Rad * 0.95f;
+        if (tip < 4f) Fail($"empujada a 4 m/s, la hoja va a {tip:0.0} m/s (frenaría al jugador)");
+        Run(25);
+        float pushed = d.Angle;
+        if (pushed < 60f) Fail($"empujada andando no se abre bastante (ángulo {pushed:0} en 0,5 s)");
+        Run(200);
+        if (Mathf.Abs(d.AngularSpeed) > 0.01f) Fail($"no se para sola (vel. {d.AngularSpeed:0})");
+        if (d.Angle > d.openAngle + 0.01f) Fail($"pasa del tope (ángulo {d.Angle:0})");
+        float rest = d.Angle;
+
+        // Un golpe flojo en la punta la mueve poco; uno fuerte, mucho. Golpear cerca de la bisagra apenas la mueve.
+        d.SetTarget(0f, 1000f);
+        Run(5);
+        var tipPoint = d.transform.position + new Vector3(0.8f, 1f, 0f);
+        d.Hit(tipPoint, Vector3.back * 8f);
+        Run(50);
+        float soft = d.Angle;
+        d.SetTarget(0f, 1000f);
+        Run(5);
+        d.Hit(tipPoint, Vector3.back * 40f);
+        Run(50);
+        float hard = d.Angle;
+        d.SetTarget(0f, 1000f);
+        Run(5);
+        d.Hit(d.transform.position + new Vector3(-0.85f, 1f, 0f), Vector3.back * 40f);
+        Run(50);
+        float nearHinge = d.Angle;
+        if (!(soft > 1f && hard > soft * 2f && nearHinge < hard * 0.3f)) Fail($"golpes: flojo {soft:0}°, fuerte {hard:0}°, junto a la bisagra {nearHinge:0}°");
+        // Desde el otro lado se abre al revés.
+        d.SetTarget(0f, 1000f);
+        Run(5);
+        d.Hit(tipPoint, Vector3.forward * 40f);
+        Run(50);
+        if (d.Angle > -10f) Fail($"un golpe desde el otro lado no la abre al revés (ángulo {d.Angle:0})");
+        // Con E vuelve a ir a motor.
+        d.Toggle(Vector3.zero);
+        Run(80);
+        if (d.Free || Mathf.Abs(d.Angle) > 0.1f) Fail("E no la cierra tras moverla a golpes");
+        Debug.Log($"[Test] Puerta batiente: empujada a 4 m/s → {pushed:0}° en 0,5 s (se para en {rest:0}°); golpes flojo {soft:0}°, fuerte {hard:0}°, junto a la bisagra {nearHinge:0}°");
+
         foreach (var go in temp) if (go != null) Object.DestroyImmediate(go);
         return ok;
     }

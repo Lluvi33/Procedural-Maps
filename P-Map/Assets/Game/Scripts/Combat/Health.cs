@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-public enum DamageType { Generic, Fire, Crush, Explosion, Impact, Fall }
+public enum DamageType { Generic, Fire, Crush, Explosion, Impact, Fall, Slash, Magic }
 
 /// <summary>Un golpe: cuánto, de qué tipo, dónde, con qué empuje y quién lo causó (puede ser un compañero: hay fuego amigo).</summary>
 [Serializable]

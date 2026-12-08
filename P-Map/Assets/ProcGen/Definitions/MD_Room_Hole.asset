@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 35fbcb06a89b29a46a49ef920acb1f10, type: 3}
+  m_Name: MD_Room_Hole
+  m_EditorClassIdentifier: ProcGen.Runtime::ProcGen.ModuleDefinition
+  id: room_hole
+  prefab: {fileID: 2315502056950057037, guid: 9d3717dde06adf64ba8d4d87ca9b0e25, type: 3}
+  tags:
+  - Room
+  - Hole
+  weight: 1
+  maxCount: -1
+  minDistanceSameType: 4
+  forbiddenNeighborTags: []
+  allowedFloors: 

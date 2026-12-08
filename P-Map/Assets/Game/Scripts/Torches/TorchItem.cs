@@ -1,8 +1,8 @@
 using UnityEngine;
 
 /// <summary>
-/// Antorcha como objeto: se puede llevar en la mano, guardar (se apaga), soltar, lanzar y recoger (E).
-/// Suelta es un objeto físico normal (Grabbable): se puede agarrar con clic derecho y sigue ardiendo.
+/// Antorcha como objeto: se puede llevar en la mano, guardar (se apaga), soltar, lanzar y recoger (F).
+/// Suelta es un objeto físico normal (Grabbable): se puede agarrar manteniendo F y sigue ardiendo.
 /// El fuego lo lleva su <see cref="Flammable"/>: se vuelve a encender acercándola a otro fuego.
 /// </summary>
 [RequireComponent(typeof(Flammable), typeof(Rigidbody))]

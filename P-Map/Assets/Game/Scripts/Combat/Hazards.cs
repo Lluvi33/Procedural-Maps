@@ -61,6 +61,8 @@ public static class Hazards
             if (!Done.Add(key)) continue;
 
             if (h != null && h.Damage(new DamageInfo(damage * k, DamageType.Explosion, p, dir * force * k, source))) hurt++;
+            if (c == null) continue;   // el daño lo ha roto (una vasija) o hecho explotar
+            if (h != null && !h.IsDead && d <= fireRadius) OnFire.ApplyRequest(h.gameObject, 4f);   // cerca de la explosión, en llamas
             if (rb != null && !rb.isKinematic) rb.AddExplosionForce(force, center, radius, 0.4f, ForceMode.Impulse);
             else c.GetComponentInParent<IPushable>()?.Push(dir * force * k);   // jugador, puertas...
         }

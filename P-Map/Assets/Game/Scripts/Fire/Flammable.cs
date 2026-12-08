@@ -29,6 +29,9 @@ public class Flammable : MonoBehaviour
     public Transform firePoint;
     public bool startBurning;
 
+    [Tooltip("Radio del área que arde, para cosas en el suelo (charco de aceite, brasas). 0 = un punto.")]
+    public float catchRadius = 0f;
+
     [Header("Prenderse")]
     public bool canIgnite = true;
     [Tooltip("Segundos de contacto con un fuego para prenderse.")]

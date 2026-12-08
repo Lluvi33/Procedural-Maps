@@ -1,7 +1,7 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-/// <summary>Algo que se usa con E (coger una antorcha, una manivela, una palanca...).</summary>
+/// <summary>Algo que se usa con F (coger una antorcha, una manivela, una palanca...).</summary>
 public interface IInteractable
 {
     /// <summary>Texto que se muestra al mirarlo (p. ej. "Coger antorcha").</summary>
@@ -10,14 +10,14 @@ public interface IInteractable
     void Interact(Interactor who);
 }
 
-/// <summary>Algo que se usa manteniendo E (una manivela): recibe cada frame el tiempo que se mantiene.</summary>
+/// <summary>Algo que se usa manteniendo F (una manivela): recibe cada frame el tiempo que se mantiene.</summary>
 public interface IHoldInteractable : IInteractable
 {
     void InteractHold(Interactor who, float dt);
 }
 
 /// <summary>
-/// En la cámara del jugador: mira lo que tienes delante (a ≤ 'reach' m) y con E lo usa.
+/// En la cámara del jugador: mira lo que tienes delante (a ≤ 'reach' m) y con F lo usa.
 /// Dibuja el punto de mira y el texto de la acción.
 /// </summary>
 public class Interactor : MonoBehaviour
@@ -43,8 +43,8 @@ public class Interactor : MonoBehaviour
         if (Current == null) return;
         var kb = Keyboard.current;
         if (kb == null || !FirstPersonController.InputLocked) return;
-        if (kb.eKey.wasPressedThisFrame) Current.Interact(this);
-        if (kb.eKey.isPressed && Current is IHoldInteractable hold) hold.InteractHold(this, Time.deltaTime);
+        if (kb.fKey.wasPressedThisFrame) Current.Interact(this);
+        if (kb.fKey.isPressed && Current is IHoldInteractable hold) hold.InteractHold(this, Time.deltaTime);
     }
 
     /// <summary>Primer objeto que se ve en la dirección dada (ignorando al jugador). Devuelve su IInteractable si lo tiene.</summary>
@@ -86,7 +86,7 @@ public class Interactor : MonoBehaviour
         var r = new Rect(cx - 200f, cy + 18f, 400f, 24f);
         string prompt = Current.GetPrompt(this);
         if (string.IsNullOrEmpty(prompt)) return;
-        string text = (prompt.StartsWith("Mantén") ? "" : "[E] ") + prompt;
+        string text = (prompt.StartsWith("Mantén") ? "" : "[F] ") + prompt;
         _style.normal.textColor = Color.black;
         GUI.Label(new Rect(r.x + 1, r.y + 1, r.width, r.height), text, _style);
         _style.normal.textColor = Color.white;

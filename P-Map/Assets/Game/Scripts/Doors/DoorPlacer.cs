@@ -13,8 +13,8 @@ public class DoorPlacer : MonoBehaviour
 {
     public SwingDoor swingDoorPrefab;
     public GuillotineDoor guillotinePrefab;
-    [Range(0f, 1f)] public float swingChance = 0.45f;
-    [Range(0f, 1f)] public float guillotineChance = 0.15f;
+    [Range(0f, 1f)] public float swingChance = 0.1f;
+    [Range(0f, 1f)] public float guillotineChance = 0.04f;
     [Tooltip("Sin puertas en las conexiones de la sala inicial.")]
     public bool keepStartRoomOpen = true;
 
@@ -22,6 +22,27 @@ public class DoorPlacer : MonoBehaviour
     public List<GuillotineDoor> Guillotines { get; } = new List<GuillotineDoor>();
 
     MapBuilder _builder;
+
+    /// <summary>
+    /// Qué conexiones tendrán puerta (batiente o guillotina), sin crearlas: las mismas tiradas que <see cref="Place"/>.
+    /// Lo usan los que colocan objetos para dejar libre lo que barre la hoja, se coloquen antes o después que las puertas.
+    /// </summary>
+    public bool[] PlannedDoors(Layout layout, MapBuilder b)
+    {
+        var doors = new bool[layout.links.Count];
+        var rng = new PcgRandom(PcgRandom.Mix(layout.seed, 5000 + layout.attempt));
+        int guilT = Mathf.RoundToInt(swingChance * 1000f) + Mathf.RoundToInt(guillotineChance * 1000f);
+        for (int i = 0; i < layout.links.Count; i++)
+        {
+            var l = layout.links[i];
+            int roll = rng.Range(1000);
+            var con = b.Instances[l.moduleA].GetConnectors()[l.connA];
+            if (con.type != ConnectorType.Normal) continue;
+            if (keepStartRoomOpen && (l.moduleA == 0 || l.moduleB == 0)) continue;
+            doors[i] = roll < guilT && (swingDoorPrefab != null || guillotinePrefab != null);
+        }
+        return doors;
+    }
 
     void OnEnable()
     {

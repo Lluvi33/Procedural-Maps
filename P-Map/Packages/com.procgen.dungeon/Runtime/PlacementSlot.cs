@@ -3,7 +3,7 @@ using UnityEngine;
 namespace ProcGen
 {
     // Añade valores siempre al final: el número de cada uno va guardado en los prefabs.
-    public enum SlotType { Spawn, Escape, Loot, Prop, Enemy, Custom, Torch, Brazier, Barrel }
+    public enum SlotType { Spawn, Escape, Loot, Prop, Enemy, Custom, Torch, Brazier, Barrel, OilJar, OilSpill }
 
     /// <summary>Hueco donde el generador puede colocar algo (spawn, salida, loot...).</summary>
     public class PlacementSlot : MonoBehaviour

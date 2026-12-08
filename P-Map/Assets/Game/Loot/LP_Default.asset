@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d2bb33dc812567846840f071241cb6c5, type: 3}
+  m_Name: LP_Default
+  m_EditorClassIdentifier: Assembly-CSharp::LootPool
+  entries:
+  - prefab: {fileID: 1471900520888931610, guid: 6400d56debe84974ebca12b4469aefe2, type: 3}
+    weight: 40
+  - prefab: {fileID: 2752871667689506604, guid: 66b4e8d97bd2e5848a7ff73408ff5d0f, type: 3}
+    weight: 25
+  - prefab: {fileID: 7028546929531164935, guid: 0d42226408e68d54c8479441501b2e12, type: 3}
+    weight: 20
+  - prefab: {fileID: 1864341485403569430, guid: 6e632ec5eba06c540ba8f8745a6d6524, type: 3}
+    weight: 8
+  - prefab: {fileID: 6366276570507314060, guid: a7d7d53d422c27840b55f2ea3c8e00cc, type: 3}
+    weight: 7

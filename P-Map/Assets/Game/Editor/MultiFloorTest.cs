@@ -27,8 +27,8 @@ public static class MultiFloorTest
             // Escalera: 1×2 en planta, dos pisos de alto. Entra abajo por S, sale arriba por N.
             Shape("t_stairs", new[] { "Stairs" }, 1.2f, -1, null, Cells(V(0, 0, 0), V(0, 0, 1), V(0, 1, 0), V(0, 1, 1)),
                 Con(V(0, 0, 0), S), Con(V(0, 1, 1), N)),
-            // Sala con agujero en el suelo (solo en piso 1) y sala de aterrizaje.
-            Shape("t_drop", new[] { "Room" }, 1f, -1, new[] { 1 }, Cells(V(0, 0, 0)),
+            // Sala con agujero en el suelo y sala de aterrizaje. Sin restricción de piso: el generador no debe ponerla en el 0 (daría al vacío).
+            Shape("t_drop", new[] { "Room" }, 1f, -1, null, Cells(V(0, 0, 0)),
                 Con(V(0, 0, 0), S), Con(V(0, 0, 0), N), Con(V(0, 0, 0), Down, ConnectorType.DropDown)),
             Shape("t_landing", new[] { "Room" }, 1f, -1, new[] { 0 }, Cells(V(0, 0, 0)),
                 Con(V(0, 0, 0), S), Con(V(0, 0, 0), E), Con(V(0, 0, 0), Up, ConnectorType.DropLanding)),
@@ -43,6 +43,8 @@ public static class MultiFloorTest
             string err = ProjectSetup.Check(a, shapes);
             if (err == null && Hash(a) != Hash(b)) err = "no es determinista";
             if (err == null && a.valid) err = CheckDirected(a, shapes);
+            if (err == null && a.modules.Any(m => m.cell.y == 0 && shapes[m.def].connectors.Any(c => c.type == ConnectorType.DropDown)))
+                err = "agujero en el piso más bajo (daría al vacío)";
             if (err != null) { fails++; if (fails <= 10) Debug.LogError($"[Test] Pisos, semilla {seed}: {err}"); continue; }
             if (a.valid) valid++;
             if (a.modules.Any(m => m.cell.y > 0)) upper++;

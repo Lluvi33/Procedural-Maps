@@ -3,8 +3,9 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 /// <summary>
-/// La mano que lleva la antorcha (hija de la cámara). Mueve el <see cref="TorchItem"/> que sujeta:
-/// mantén clic izquierdo para alzarla, Q lanzarla, G soltarla, R guardarla/sacarla (guardada se apaga).
+/// La mano derecha, que lleva la antorcha (hija de la cámara). Mueve el <see cref="TorchItem"/> que sujeta:
+/// mantén clic derecho para alzarla, Q lanzarla, G soltarla, R guardarla/sacarla (guardada se apaga).
+/// (La mano izquierda lleva la espada, clic izquierdo; E lanza hechizos; F usa y agarra.)
 /// El encendido de otras antorchas lo hace el fuego de la propia antorcha (Flammable): basta con acercarla.
 /// Se retira sola si va a atravesar una pared. Al morir, la antorcha cae al suelo.
 /// </summary>
@@ -142,7 +143,7 @@ public class HandTorch : MonoBehaviour
         }
 
         bool grabbing = _grabber != null && _grabber.Held != null;
-        bool hold = input && !grabbing && mouse != null && mouse.leftButton.isPressed;
+        bool hold = input && !grabbing && mouse != null && mouse.rightButton.isPressed;
         _raise = Mathf.MoveTowards(_raise, hold ? 1f : 0f, Time.deltaTime * raiseSpeed);
         float k = Mathf.SmoothStep(0f, 1f, _raise);
 

@@ -43,7 +43,7 @@ public class PowderBarrel : MonoBehaviour
 
     void OnDisable()
     {
-        if (_fire != null) _fire.BurnedOut -= OnFuseDone;
+        if (_fire != null) { _fire.BurnedOut -= OnFuseDone; _fire.Ignited -= OnFuseLit; }
         if (_health != null) _health.Died -= OnDied;
     }
 
@@ -52,11 +52,20 @@ public class PowderBarrel : MonoBehaviour
     {
         Fire.BurnedOut -= OnFuseDone;
         Fire.BurnedOut += OnFuseDone;
+        Fire.Ignited -= OnFuseLit;
+        Fire.Ignited += OnFuseLit;
         Health.Died -= OnDied;
         Health.Died += OnDied;
     }
 
     void OnFuseDone(Flammable f) => ExplodeRequest(this);
+
+    /// <summary>Con la mecha encendida, el barril se ve en llamas (aviso de que va a explotar).</summary>
+    void OnFuseLit(Flammable f)
+    {
+        var fire = OnFire.Apply(gameObject, Fire.burnTime + 1f);
+        if (fire != null) fire.damagePerSecond = 0f;   // revienta por la mecha, no por quemarse
+    }
 
     void OnDied(Health h, DamageInfo d)
     {

@@ -37,9 +37,12 @@ public static class ProjectSetup
     public static void SetupAll()
     {
         CreateContent();
+        HoleSetup.CreateModules();          // sala con agujero (solo si no existe)
+        HazardSetup.CreatePatches(false);   // antes que el brasero, que usa las brasas
         TorchSetup.CreateParts(false);
         DoorSetup.CreateParts(false);
         HazardSetup.CreateParts(false);
+        LootSetup.CreateParts(false);
         SetupScene();
         Debug.Log("[Setup] Listo. Abre 'Tests Procedural Maps' y dale a Play.");
     }
@@ -59,13 +62,16 @@ public static class ProjectSetup
         {
             bool rebuildParts = System.Environment.GetCommandLineArgs().Contains("-rebuildParts");
             CreateContent();
+            HoleSetup.CreateModules();                  // sala con agujero (solo si no existe)
+            HazardSetup.CreatePatches(rebuildParts);   // antes que el brasero, que usa las brasas
             TorchSetup.CreateParts(rebuildParts);
             DoorSetup.CreateParts(rebuildParts);
             HazardSetup.CreateParts(rebuildParts);
+            LootSetup.CreateParts(rebuildParts);
             SetupScene();
             ok = RunSeedTest(300) & RunRoomCountTest(100) & MultiFloorTest.Run(300) & TestBuildInScene() & TorchSetup.TestInScene(ScenePath)
                  & DoorSetup.TestInScene(ScenePath) & HazardSetup.TestInScene(ScenePath) & MapSetup.TestInScene(ScenePath)
-                 & StairsSetup.TestInScene(ScenePath);
+                 & StairsSetup.TestInScene(ScenePath) & PlayerSetup.TestInScene(ScenePath) & LootSetup.TestInScene(ScenePath) & HoleSetup.TestInScene(ScenePath);
         }
         catch (System.Exception e) { Debug.LogException(e); ok = false; }
         Debug.Log(ok ? "[Setup] BATCH OK" : "[Setup] BATCH FALLÓ");
@@ -374,6 +380,7 @@ public static class ProjectSetup
         TorchSetup.SetupScene(builder, pivot);
         DoorSetup.SetupScene(builder);
         HazardSetup.SetupScene(builder);
+        LootSetup.SetupScene(builder);
         MapSetup.SetupScene(builder);
 
         if (newScene)
@@ -588,10 +595,18 @@ public static class ProjectSetup
         var culling = builder.GetComponent<MapCulling>();
         if (AssetDatabase.LoadAssetAtPath<GameObject>(TorchSetup.TorchPath) != null)
             TorchSetup.CreateHandRig(cam.transform, false, true);
+        var handSword = PlayerSetup.CreateSword(cam.transform);
         var sp = builder.GetSpawnPoint();
         cam.transform.SetPositionAndRotation(sp.position + Vector3.up * 1.6f, Quaternion.Euler(5f, 200f, 0f));
         if (culling != null) { culling.viewer = cam.transform; culling.Rebuild(); }
         Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_inside.png"), 1280, 720);
+        // Las dos manos: en reposo ya está en "inside"; ahora a mitad de un espadazo y al final.
+        handSword.Swing();
+        handSword.Step(handSword.hitTime * 0.6f);
+        Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_sword_wind.png"), 1280, 720);
+        handSword.Step(handSword.hitTime * 1.2f);
+        Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_sword_end.png"), 1280, 720);
+        Object.DestroyImmediate(handSword.gameObject);
 
         // Primer plano de una antorcha encendida (sala inicial) y otra apagada
         if (placer != null)
@@ -642,15 +657,168 @@ public static class ProjectSetup
         // El mapa de la mazmorra (imagen del pergamino).
         MapSetup.Capture(builder, dir, seed);
 
-        // Un barril de pólvora.
-        var barrels = builder.GetComponent<BarrelPlacer>();
-        if (barrels != null && barrels.Barrels.Count > 0)
+        // Objetos del mapa: un barril, una vasija, aceite ardiendo, un barril en llamas y un brasero volcado.
+        var props = builder.GetComponent<PropPlacer>();
+        void Look(Vector3 at, string name, float dist = 2f, float height = 1.5f)
         {
-            var bar = barrels.Barrels[barrels.Barrels.Count > 1 ? 1 : 0];
-            var pos = bar.transform.position + new Vector3(1.4f, 1.5f, 1.4f);
-            cam.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(bar.transform.position + Vector3.up * 0.5f - pos));
+            // Desde el centro de la sala hacia el objeto (así la cámara no queda dentro de una pared).
+            Vector3 side = new Vector3(0.7f, 0f, 0.7f);
+            int mi = builder.ModuleIndexAt(at);
+            if (mi >= 0)
+            {
+                var rs = builder.Instances[mi].GetComponentsInChildren<Renderer>();
+                if (rs.Length > 0)
+                {
+                    var bb = rs[0].bounds;
+                    foreach (var r in rs) bb.Encapsulate(r.bounds);
+                    var toCenter = bb.center - at;
+                    toCenter.y = 0f;
+                    if (toCenter.sqrMagnitude > 0.25f) side = toCenter.normalized;
+                }
+            }
+            var pos = at + side * dist + Vector3.up * height;
+            cam.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(at + Vector3.up * (height > 3f ? 0f : 0.4f) - pos));
             if (culling != null) culling.Refresh(true);
-            Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_barrel.png"), 1280, 720);
+            Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_{name}.png"), 1280, 720);
+        }
+        if (props != null)
+        {
+            var barrelsGo = props.Get("Barrel");
+            if (barrelsGo.Count > 0) Look(barrelsGo[barrelsGo.Count > 1 ? 1 : 0].transform.position, "barrel");
+            // Cofre (uno con algo, abierto) y mesa (una con algo encima, si la hay).
+            var chestsGo = props.Get("Chest");
+            var fullChest = chestsGo.Select(g => g.GetComponent<LootChest>()).FirstOrDefault(c => c.Content != null);
+            if (chestsGo.Count > 0) Look(chestsGo[0].transform.position + chestsGo[0].transform.forward * 0.3f, "chest", 1.8f, 1.4f);
+            if (fullChest != null)
+            {
+                fullChest.Open();
+                fullChest.Step(1f);
+                var fwd = fullChest.transform.forward;
+                var eyePos = fullChest.transform.position + fwd * 1.1f + Vector3.up * 1.35f;
+                cam.transform.SetPositionAndRotation(eyePos, Quaternion.LookRotation(fullChest.transform.position + Vector3.up * 0.2f - eyePos));
+                if (culling != null) culling.Refresh(true);
+                Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_chest_open.png"), 1280, 720);
+            }
+            var tablesGo = props.Get("Table");
+            var withItem = tablesGo.Select(g => g.GetComponent<LootTable>()).FirstOrDefault(t => t.Item != null);
+            if (withItem != null) Look(withItem.transform.position, "table", 2f, 1.7f);
+            else if (tablesGo.Count > 0) Look(tablesGo[0].transform.position, "table", 2f, 1.7f);
+            var jars = props.Get("OilJar");
+            if (jars.Count > 0)
+            {
+                var jarPos = jars[0].transform.position;
+                Look(jarPos, "oiljar");
+                jars[0].GetComponent<OilJar>().Break(true);
+                Look(jarPos, "oil_fire", 3f);
+            }
+            // Desde arriba (por debajo del techo, gran angular): la forma del charco.
+            void Top(OilSpill sp, string name)
+            {
+                if (sp.CellCount == 0) return;
+                var bb = new Bounds(sp.CellPosition(0), Vector3.zero);
+                for (int i = 0; i < sp.CellCount; i++) bb.Encapsulate(sp.CellPosition(i));
+                var pos = bb.center + Vector3.up * 2.5f;
+                float fov = cam.fieldOfView;
+                cam.fieldOfView = 100f;
+                cam.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(Vector3.down, Vector3.forward));
+                if (culling != null) culling.Refresh(true);
+                Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_{name}.png"), 1280, 720);
+                cam.fieldOfView = fov;
+            }
+            var spills = props.Get("OilSpill");
+            for (int i = 0; i < spills.Count; i++)
+                if (spills[i] != null) Top(spills[i].GetComponent<OilSpill>(), $"oil_top_{i}");
+            if (jars.Count > 1 && jars[1] != null)
+            {
+                // Una vasija tumbada vierte por la boca.
+                var pj = jars[1].GetComponent<OilJar>();
+                pj.Hook();
+                pj.transform.rotation = Quaternion.Euler(0f, 0f, -95f) * pj.transform.rotation;
+                pj.transform.position += Vector3.up * 0.2f;
+                Physics.SyncTransforms();
+                for (int k = 0; k < 8; k++) pj.Pour(0.5f);
+                if (pj.Poured != null) Top(pj.Poured, "oil_poured");
+            }
+            if (spills.Count > 0 && spills[0] != null)
+            {
+                var s = spills[0].GetComponent<OilSpill>();
+                var mid = s.CellPosition(s.CellCount * 2 / 3);
+                Look(mid, "oil_trail", 1.0f, 3.3f);
+                s.IgniteSource();
+                for (int k = 0; k < 18 && s != null; k++) s.Tick(0.1f);
+                if (s != null) Look(mid, "oil_trail_fire", 1.0f, 3.3f);
+            }
+            if (barrelsGo.Count > 0 && barrelsGo[0] != null)
+            {
+                OnFire.Apply(barrelsGo[0], 5f);
+                Look(barrelsGo[0].transform.position, "barrel_onfire");
+            }
+        }
+        if (placer != null && placer.Braziers.Count > 1)
+        {
+            var tb = placer.Braziers[placer.Braziers.Count - 1].GetComponent<TippingBrazier>();   // el [0] sale de pie en otra toma
+            if (tb != null)
+            {
+                // Cayendo: suelta los carbones, y un segundo y medio de física para que rueden y se repartan.
+                tb.transform.rotation = Quaternion.Euler(0f, 0f, 60f) * tb.transform.rotation;
+                tb.transform.position += Vector3.up * 0.05f;
+                tb.GetComponent<Rigidbody>().angularVelocity = Vector3.forward * 3f;
+                Physics.SyncTransforms();
+                tb.Check();
+                var simMode = Physics.simulationMode;
+                Physics.simulationMode = SimulationMode.Script;
+                for (int k = 0; k < 75; k++) Physics.Simulate(0.02f);
+                Physics.simulationMode = simMode;
+                if (tb.Embers != null) foreach (var e in tb.Embers.Embers) if (e != null) e.Refresh();
+                var at = tb.Embers != null && tb.Embers.Embers.Count > 0 ? tb.Embers.Embers[0].transform.position : tb.transform.position;
+                Look(at, "brazier_tipped", 2.6f, 1.8f);
+            }
+        }
+
+        // Derrames aislados vistos desde arriba sobre suelo claro (para ver la forma), con luz de día temporal.
+        {
+            var spillPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(HazardSetup.SpillPath).GetComponent<OilSpill>();
+            var fl = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            fl.transform.position = new Vector3(2000f, -0.1f, 0f);
+            fl.transform.localScale = new Vector3(40f, 0.2f, 40f);
+            var sun = new GameObject("TempSun").AddComponent<Light>();
+            sun.type = LightType.Directional;
+            sun.intensity = 1.2f;
+            sun.transform.rotation = Quaternion.Euler(70f, 30f, 0f);
+            FloorSlope.TestTilt = Vector3.forward;
+            Physics.SyncTransforms();
+            var tmp = new List<GameObject> { fl, sun.gameObject };
+            // Cuesta abajo = hacia arriba en la imagen (inclinación del 3 %).
+            int[] lens = { 25, 45, 70 };
+            OilSpill mid45 = null;
+            for (int i = 0; i < lens.Length; i++)
+            {
+                var shape = Object.Instantiate(spillPrefab);
+                tmp.Add(shape.gameObject);
+                shape.Begin(new Vector3(2000f - 4.4f + i * 4.4f, 0.2f, -1.2f), lens[i], 101 + i, true);
+                if (i == 1) mid45 = shape;
+            }
+            bool ortho = cam.orthographic;
+            float size = cam.orthographicSize;
+            cam.orthographic = true;
+            cam.orthographicSize = 3.2f;
+            cam.transform.SetPositionAndRotation(new Vector3(2000f, 10f, 0f), Quaternion.LookRotation(Vector3.down, Vector3.forward));
+            Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_oil_shapes.png"), 1280, 720);
+            // De cerca, uno solo (el de una vasija).
+            cam.orthographicSize = 1.3f;
+            cam.transform.SetPositionAndRotation(new Vector3(2000f, 10f, mid45 != null ? mid45.Origin.z + 0.5f : -0.7f), Quaternion.LookRotation(Vector3.down, Vector3.forward));
+            Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_oil_close.png"), 1280, 720);
+            cam.orthographic = ortho;
+            cam.orthographicSize = size;
+            // En perspectiva, como lo ve el jugador.
+            if (mid45 != null)
+            {
+                var c0 = mid45.Origin;
+                cam.transform.SetPositionAndRotation(c0 + new Vector3(0f, 1.5f, -1.6f), Quaternion.LookRotation(c0 + Vector3.forward * 0.5f - (c0 + new Vector3(0f, 1.5f, -1.6f))));
+                Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_oil_persp.png"), 1280, 720);
+            }
+            FloorSlope.TestTilt = null;
+            foreach (var g in tmp) if (g != null) Object.DestroyImmediate(g);
         }
 
         // Un brasero.
@@ -681,6 +849,45 @@ public static class ProjectSetup
                 if (culling != null) culling.Refresh(true);
                 Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_dark_raised.png"), 1280, 720);
             }
+        }
+
+        // Sala con agujero: desde el borde mirando abajo, y desde la sala de aterrizaje mirando arriba.
+        // Busca la primera semilla (desde la de las capturas) con un agujero enlazado y monta ese mapa.
+        var hshapes = ProcGen.LayoutGenerator.BuildShapes(builder.moduleSet, builder.settings.corridorTag);
+        for (int hs = seed; hs < seed + 300; hs++)
+        {
+            var hl = ProcGen.LayoutGenerator.Generate(builder.moduleSet, builder.settings, hs);
+            int hi = -1, hc = -1;
+            for (int m = 0; m < hl.modules.Count && hi < 0; m++)
+            {
+                var conns = hshapes[hl.modules[m].def].connectors;
+                for (int c = 0; c < conns.Length; c++)
+                    if (conns[c].type == ProcGen.ConnectorType.DropDown && hl.links.Any(k => k.moduleA == m && k.connA == c && k.oneWay)) { hi = m; hc = c; break; }
+            }
+            if (hi < 0) continue;
+            builder.Generate(hs);
+            Physics.SyncTransforms();
+            var con = builder.Instances[hi].GetConnectors()[hc];
+            var holeC = con.transform.position;
+            var link = builder.CurrentLayout.links.First(k => k.moduleA == hi && k.connA == hc);
+            var land = builder.Instances[link.moduleB];
+            // Arriba: al borde, hacia el centro de la sala con agujero desde fuera del hueco.
+            var away = builder.Instances[hi].transform.position - holeC;
+            away.y = 0f;
+            away = away.sqrMagnitude > 0.01f ? away.normalized : Vector3.forward;
+            var tp = holeC + away * 2.4f + Vector3.up * 1.7f;
+            cam.transform.SetPositionAndRotation(tp, Quaternion.LookRotation(holeC + Vector3.down * 1.5f - tp));
+            if (culling != null) { culling.viewer = cam.transform; culling.Refresh(true); }
+            Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_hole_top.png"), 1280, 720);
+            // Abajo: en una esquina de la sala de aterrizaje mirando al agujero del techo.
+            var lc = land.GetConnectors()[link.connB].transform.position;   // agujero del techo (y = techo)
+            var floorC = new Vector3(lc.x, land.transform.position.y, lc.z);
+            var bp = floorC + (land.transform.right + land.transform.forward) * 1.1f + Vector3.up * 1.4f;
+            cam.transform.SetPositionAndRotation(bp, Quaternion.LookRotation(lc + Vector3.up * 1.5f - bp));
+            if (culling != null) culling.Refresh(true);
+            Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_hole_below.png"), 1280, 720);
+            Debug.Log($"[Setup] Capturas del agujero con la semilla {hs}");
+            break;
         }
 
         foreach (var l in turnedOff) if (l != null) l.enabled = true;

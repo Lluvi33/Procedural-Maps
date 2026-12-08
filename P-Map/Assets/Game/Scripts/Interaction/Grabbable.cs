@@ -2,7 +2,7 @@ using System;
 using UnityEngine;
 
 /// <summary>
-/// Objeto físico que se puede agarrar y lanzar (clic derecho, ver PhysicsGrabber): antorchas sueltas, barriles, cofres...
+/// Objeto físico que se puede agarrar y lanzar (mantener F, ver PhysicsGrabber): antorchas sueltas, barriles, cofres...
 /// Si choca fuerte contra algo con Health, le hace daño (también a compañeros).
 /// Online: lo simula el host; el cliente pediría agarrarlo y el host movería el Rigidbody.
 /// </summary>

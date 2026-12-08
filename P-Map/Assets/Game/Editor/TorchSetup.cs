@@ -22,7 +22,8 @@ public static class TorchSetup
         if (AssetDatabase.LoadAssetAtPath<GameObject>(OldHandPath) != null) AssetDatabase.DeleteAsset(OldHandPath);   // sustituido por PG_Torch
         if (!rebuild && AssetDatabase.LoadAssetAtPath<GameObject>(WallPath) != null && AssetDatabase.LoadAssetAtPath<GameObject>(TorchPath) != null
             && AssetDatabase.LoadAssetAtPath<GameObject>(WallPath).GetComponent<Flammable>() != null
-            && AssetDatabase.LoadAssetAtPath<GameObject>(BrazierPath) != null)
+            && AssetDatabase.LoadAssetAtPath<GameObject>(BrazierPath) != null
+            && AssetDatabase.LoadAssetAtPath<GameObject>(BrazierPath).GetComponent<TippingBrazier>() != null)
             return;
 
         var wood = ProjectSetup.Mat("M_TorchWood", new Color(0.36f, 0.22f, 0.12f), null);
@@ -95,17 +96,31 @@ public static class TorchSetup
         brPoint.localPosition = new Vector3(0f, 0.9f, 0f);
         var brFlame = Flame(brPoint, flameMat, 4f, 11f, new Vector3(0.32f, 0.45f, 0.32f), 0);   // sombras Low (256)
         brFlame.SetActive(false);
-        var brCol = brazier.AddComponent<CapsuleCollider>();
-        brCol.direction = 1;
-        brCol.center = new Vector3(0f, 0.43f, 0f);
-        brCol.height = 0.86f;
-        brCol.radius = 0.31f;
+        // Colisión por piezas (pie, poste, cuenco) y Rigidbody con el peso arriba: se tumba con un buen golpe.
+        var foot = brazier.AddComponent<BoxCollider>();
+        foot.center = new Vector3(0f, 0.03f, 0f);
+        foot.size = new Vector3(0.42f, 0.06f, 0.42f);
+        var post = brazier.AddComponent<CapsuleCollider>();
+        post.direction = 1;
+        post.center = new Vector3(0f, 0.4f, 0f);
+        post.height = 0.72f;
+        post.radius = 0.06f;
+        var bowl = brazier.AddComponent<BoxCollider>();
+        bowl.center = new Vector3(0f, 0.8f, 0f);
+        bowl.size = new Vector3(0.6f, 0.12f, 0.6f);
+        var brRb = brazier.AddComponent<Rigidbody>();
+        brRb.mass = 20f;
+        brRb.interpolation = RigidbodyInterpolation.Interpolate;
+        brRb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
         var brFire = brazier.AddComponent<Flammable>();
         brFire.flame = brFlame;
         brFire.firePoint = brPoint;
         brFire.startBurning = true;
         brFire.spreadRadius = 0.7f;   // más grande: se enciende la antorcha más fácil que en una de pared
         brFire.igniteTime = 0.3f;
+        brazier.AddComponent<Grabbable>();
+        var tip = brazier.AddComponent<TippingBrazier>();
+        tip.emberPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(HazardSetup.EmberPath)?.GetComponent<Ember>();
         Save(brazier, BrazierPath);
         AssetDatabase.SaveAssets();
         Debug.Log("[Setup] Prefabs de antorcha creados.");
@@ -163,7 +178,7 @@ public static class TorchSetup
         return flame;
     }
 
-    static void Glow(Material m, Color emission)
+    internal static void Glow(Material m, Color emission)
     {
         if (!m.HasProperty("_EmissionColor")) return;
         m.SetColor("_EmissionColor", emission);
@@ -247,12 +262,14 @@ public static class TorchSetup
         placer.looseTorchPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(TorchPath).GetComponent<TorchItem>();
         placer.brazierPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(BrazierPath).GetComponent<Flammable>();
 
-        // Jugador: vida, usar (E), agarre físico (clic derecho) y la mano con su antorcha.
+        // Jugador: vida, usar y agarrar (F), la mano izquierda con su antorcha (clic der.).
         var player = cameraPivot.parent != null ? cameraPivot.parent.gameObject : cameraPivot.gameObject;
         if (player.GetComponent<Health>() == null) player.AddComponent<Health>();
+        if (player.GetComponent<CharacterController>() != null && player.GetComponent<BodyPusher>() == null) player.AddComponent<BodyPusher>();
         if (cameraPivot.GetComponent<Interactor>() == null) cameraPivot.gameObject.AddComponent<Interactor>();
         if (cameraPivot.GetComponent<PhysicsGrabber>() == null) cameraPivot.gameObject.AddComponent<PhysicsGrabber>();
         CreateHandRig(cameraPivot, true, false);
+        PlayerSetup.SetupPlayer(cameraPivot);   // espada (clic izq.) y barra de hechizos (E)
     }
 
     // ------------------------------------------------------------------ test
@@ -352,7 +369,7 @@ public static class TorchSetup
         bool ok = true;
         void Fail(string m) { ok = false; Debug.LogError("[Test] Antorcha objeto: " + m); }
 
-        // Sueltas por el mapa: deterministas, apagadas y que se puedan coger con E.
+        // Sueltas por el mapa: deterministas, apagadas y que se puedan coger con F.
         int expected = placer.looseTorches + (placer.looseInStartRoom ? 1 : 0);
         if (placer.looseTorchPrefab == null) Fail("el TorchPlacer no tiene prefab de antorcha suelta");
         else
@@ -376,7 +393,7 @@ public static class TorchSetup
             }
             var lt = placer.LooseTorches.FirstOrDefault();
             if (lt != null && !(Interactor.Look(lt.transform.position + Vector3.up, Vector3.down, 2f, null, out _) is TorchItem))
-                Fail("una antorcha suelta no se detecta como usable (E)");
+                Fail("una antorcha suelta no se detecta como usable (F)");
         }
 
         // En la mano.
@@ -441,7 +458,7 @@ public static class TorchSetup
             if (item.Body.linearVelocity.magnitude < 5f) Fail("lanzada sin velocidad");
             if (item.staysLitWhenThrown && !item.IsLit) Fail("se apagó al lanzarla");
 
-            if (!item.CanInteract(inter)) Fail("no se puede recoger con E");
+            if (!item.CanInteract(inter)) Fail("no se puede recoger con F");
             else
             {
                 item.Interact(inter);

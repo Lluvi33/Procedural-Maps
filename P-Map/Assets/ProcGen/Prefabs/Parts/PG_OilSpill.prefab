@@ -125,3 +125,4 @@ MonoBehaviour:
   damagePerSecond: 15
   catchFireSeconds: 3
   flameMaterial: {fileID: 2100000, guid: d3bed365dbe8c464395d0778677a17cf, type: 2}
+  flamePrefab: {fileID: 8621904561066514194, guid: 7128921c62814db4990611f34e7629d3, type: 3}

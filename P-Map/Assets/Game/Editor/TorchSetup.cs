@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using ProcGen;
 using UnityEditor;
@@ -16,6 +17,27 @@ public static class TorchSetup
     const string OldHandPath = "Assets/ProcGen/Prefabs/Parts/PG_HandTorch.prefab";
     static readonly Color FlameLightColor = new Color(1f, 0.62f, 0.3f);
 
+    // Luz de cada fuego: x = intensidad, y = alcance (m). 2026-12-09 se subieron (más área; el brasero, más):
+    // antes pared 3/9, mano 2,4/9 y brasero 4/11.
+    public static readonly Vector2 WallLight = new Vector2(3.6f, 13f), HandLight = new Vector2(2.8f, 12f), BrazierLight = new Vector2(6.5f, 18f);
+    /// <summary>Antorcha objeto (mano o suelo): tope de luz sobre lo más cercano (TorchFlame.maxSurfaceLight).
+    /// Con 5 (primera prueba) la pared pegada se veía lavada; con 2 queda naranja.</summary>
+    public const float HandSurfaceLight = 2f;
+    /// <summary>Antorcha de pared: su luz se aparta 0,8 m de la pared (con 0,6, la pared de al lado salía lavada).</summary>
+    public const float WallSurfaceDistance = 0.8f;
+
+    // Fuego de partículas de cada llama (paquete Free Fire VFX de Vefects, 2026-12-09): prefab, escala y si lleva
+    // distorsión de calor (en la mano no: deformaría media pantalla).
+    const string FxDir = "Assets/Vefects/Free Fire VFX URP/Particles/";
+    public static readonly (string path, float scale, bool haze) WallFx = (FxDir + "VFX_Fire_01_Small.prefab", 0.38f, true),
+        HandFx = (FxDir + "VFX_Fire_01_Small.prefab", 0.28f, false), BrazierFx = (FxDir + "VFX_Fire_01_Medium.prefab", 0.55f, true);
+    /// <summary>Escalas de pruebas anteriores (2026-12-09: 0,3 / 0,25 / 0,4, se veía pequeño): se cambian solas.</summary>
+    static readonly float[] OldFxScales = { 0.3f, 0.25f, 0.4f };
+    // Copias de sus materiales (no se tocan los del paquete): su "Depth Fade" de 1 m borra las llamas a menos de 1 m
+    // de lo que tienen detrás, y una antorcha está a 20-40 cm de la pared.
+    const string FxMatDir = "Assets/ProcGen/Materials/FireFx";
+    public const float FxDepthFade = 0.08f;
+
     /// <summary>Crea los prefabs si no existen (o siempre, con rebuild = true).</summary>
     public static void CreateParts(bool rebuild)
     {
@@ -24,7 +46,10 @@ public static class TorchSetup
             && AssetDatabase.LoadAssetAtPath<GameObject>(WallPath).GetComponent<Flammable>() != null
             && AssetDatabase.LoadAssetAtPath<GameObject>(BrazierPath) != null
             && AssetDatabase.LoadAssetAtPath<GameObject>(BrazierPath).GetComponent<TippingBrazier>() != null)
+        {
+            UpgradeFlames();
             return;
+        }
 
         var wood = ProjectSetup.Mat("M_TorchWood", new Color(0.36f, 0.22f, 0.12f), null);
         var metal = ProjectSetup.Mat("M_TorchMetal", new Color(0.16f, 0.16f, 0.17f), null);
@@ -46,7 +71,10 @@ public static class TorchSetup
         var wallPoint = new GameObject("FlamePoint").transform;
         wallPoint.SetParent(tilt, false);
         wallPoint.localPosition = new Vector3(0f, 0.42f, 0f);
-        var wallFlame = Flame(wallPoint, flameMat, 3f, 9f, new Vector3(0.13f, 0.22f, 0.13f), 0);   // sombras Low (256)
+        var wallFlame = Flame(wallPoint, flameMat, WallLight.x, WallLight.y, new Vector3(0.13f, 0.22f, 0.13f), 0, WallFx);   // sombras Low (256)
+        var wallTf = wallFlame.GetComponent<TorchFlame>();
+        wallTf.minSurfaceDistance = WallSurfaceDistance;
+        wallTf.maxOffset = WallSurfaceDistance + 0.05f;
         wallFlame.SetActive(false);
         var wallFire = wall.AddComponent<Flammable>();
         wallFire.flame = wallFlame;
@@ -63,7 +91,8 @@ public static class TorchSetup
         var torchPoint = new GameObject("FlamePoint").transform;
         torchPoint.SetParent(torch.transform, false);
         torchPoint.localPosition = new Vector3(0f, 0.58f, 0f);
-        var torchFlame = Flame(torchPoint, flameMat, 2.4f, 9f, new Vector3(0.09f, 0.16f, 0.09f), 1);   // sombras Medium (512)
+        var torchFlame = Flame(torchPoint, flameMat, HandLight.x, HandLight.y, new Vector3(0.09f, 0.16f, 0.09f), 1, HandFx);   // sombras Medium (512)
+        torchFlame.GetComponent<TorchFlame>().maxSurfaceLight = HandSurfaceLight;
         torchFlame.SetActive(false);
         var col = torch.AddComponent<CapsuleCollider>();
         col.direction = 1;
@@ -94,7 +123,7 @@ public static class TorchSetup
         var brPoint = new GameObject("FlamePoint").transform;
         brPoint.SetParent(brazier.transform, false);
         brPoint.localPosition = new Vector3(0f, 0.9f, 0f);
-        var brFlame = Flame(brPoint, flameMat, 4f, 11f, new Vector3(0.32f, 0.45f, 0.32f), 0);   // sombras Low (256)
+        var brFlame = Flame(brPoint, flameMat, BrazierLight.x, BrazierLight.y, new Vector3(0.32f, 0.45f, 0.32f), 0, BrazierFx);   // sombras Low (256)
         brFlame.SetActive(false);
         // Colisión por piezas (pie, poste, cuenco) y Rigidbody con el peso arriba: se tumba con un buen golpe.
         var foot = brazier.AddComponent<BoxCollider>();
@@ -141,6 +170,7 @@ public static class TorchSetup
         var hand = new GameObject("HandTorch");
         hand.transform.SetParent(cameraPivot, false);
         var ht = hand.AddComponent<HandTorch>();
+        hand.AddComponent<TorchMarker>();   // alzada contra una pared: marcas de carbón
         hand.transform.localPosition = ht.restPosition;
         hand.transform.localRotation = Quaternion.Euler(ht.restEuler);
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(TorchPath);
@@ -153,12 +183,305 @@ public static class TorchSetup
         return ht;
     }
 
+    /// <summary>
+    /// Prefabs ya creados: sube intensidad y alcance de su luz a los valores nuevos si siguen con los antiguos
+    /// (si se han ajustado a mano, no se tocan), pone el tope junto a paredes de la antorcha objeto y cambia la
+    /// llama de malla por el fuego de partículas (si está el paquete).
+    /// </summary>
+    static void UpgradeFlames()
+    {
+        var list = new[]
+        {
+            (WallPath, new Vector2(3f, 9f), WallLight, WallFx),
+            (TorchPath, new Vector2(2.4f, 9f), HandLight, HandFx),
+            (BrazierPath, new Vector2(4f, 11f), BrazierLight, BrazierFx),
+        };
+        foreach (var (path, old, now, fire) in list)
+        {
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(path) == null) continue;
+            var root = PrefabUtility.LoadPrefabContents(path);
+            var notes = new List<string>();
+            foreach (var tf in root.GetComponentsInChildren<TorchFlame>(true))
+            {
+                var l = tf.flameLight;
+                if (l == null) continue;
+                bool atOld = Mathf.Approximately(tf.baseIntensity, old.x) && Mathf.Approximately(l.range, old.y);
+                bool atNow = Mathf.Approximately(tf.baseIntensity, now.x) && Mathf.Approximately(l.range, now.y);
+                if (atOld)
+                {
+                    tf.baseIntensity = now.x;
+                    l.intensity = now.x;
+                    l.range = now.y;
+                    notes.Add($"luz {old.x}/{old.y} m → {now.x}/{now.y} m");
+                }
+                // Tope junto a paredes de la antorcha objeto (campo nuevo, 2026-12-09; 5 fue la primera prueba),
+                // solo si la luz sigue con los valores del setup.
+                if ((atOld || atNow) && path == TorchPath && (tf.maxSurfaceLight == 0f || Mathf.Approximately(tf.maxSurfaceLight, 5f))
+                    && !Mathf.Approximately(tf.maxSurfaceLight, HandSurfaceLight))
+                {
+                    tf.maxSurfaceLight = HandSurfaceLight;
+                    notes.Add($"tope junto a paredes {HandSurfaceLight}");
+                }
+                if (path == WallPath && Mathf.Approximately(tf.minSurfaceDistance, 0.6f) && Mathf.Approximately(tf.maxOffset, 0.7f))
+                {
+                    tf.minSurfaceDistance = WallSurfaceDistance;
+                    tf.maxOffset = WallSurfaceDistance + 0.05f;
+                    notes.Add($"luz a {WallSurfaceDistance} m de la pared");
+                }
+                if (tf.fx == null)
+                {
+                    tf.fx = AddFx(tf.transform, fire);
+                    if (tf.fx != null)
+                    {
+                        if (tf.flameMesh != null) Object.DestroyImmediate(tf.flameMesh.gameObject);
+                        tf.flameMesh = null;
+                        notes.Add("fuego de partículas");
+                    }
+                }
+                else
+                {
+                    if (FixFx(tf.fx)) notes.Add("ajustes del fuego");
+                    float sc = tf.fx.localScale.x;
+                    if (!Mathf.Approximately(sc, fire.scale) && OldFxScales.Any(o => Mathf.Approximately(o, sc)))
+                    {
+                        tf.fx.localScale = Vector3.one * fire.scale;
+                        notes.Add($"fuego ×{fire.scale}");
+                    }
+                }
+            }
+            if (notes.Count > 0)
+            {
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+                Debug.Log($"[Setup] {System.IO.Path.GetFileNameWithoutExtension(path)}: {string.Join(", ", notes.Distinct())}");
+            }
+            PrefabUtility.UnloadPrefabContents(root);
+        }
+    }
+
+    /// <summary>
+    /// Fuego del paquete Vefects bajo la llama (copia desempaquetada), sin sus luces (la luz es la de la llama, con
+    /// sombras) ni su sonido. Null si el paquete no está: entonces se queda la llama de malla.
+    /// </summary>
+    internal static Transform AddFx(Transform flame, (string path, float scale, bool haze) fire)
+    {
+        var src = fire.path != null ? AssetDatabase.LoadAssetAtPath<GameObject>(fire.path) : null;
+        if (src == null)
+        {
+            if (fire.path != null) Debug.LogWarning("[Setup] No encuentro el fuego " + fire.path + ": se queda la llama sencilla.");
+            return null;
+        }
+        var go = (GameObject)PrefabUtility.InstantiatePrefab(src, flame);
+        PrefabUtility.UnpackPrefabInstance(go, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+        go.name = "FireFx";
+        go.transform.localPosition = Vector3.down * 0.045f;   // desde el borde de la copa / las brasas
+        go.transform.localRotation = Quaternion.identity;
+        go.transform.localScale = Vector3.one * fire.scale;
+        var drop = go.GetComponentsInChildren<ParticleSystem>(true)
+            .Where(p => p.lights.enabled || (!fire.haze && p.name.Contains("Distortion"))).Select(p => p.gameObject).ToList();
+        foreach (var d in drop) Object.DestroyImmediate(d);
+        foreach (var a in go.GetComponentsInChildren<AudioSource>(true)) Object.DestroyImmediate(a);
+        // Los sistemas sin dibujo (la raíz) no emiten: el culling enciende todos los renderers de la sala.
+        foreach (var p in go.GetComponentsInChildren<ParticleSystem>(true))
+            if (!p.GetComponent<ParticleSystemRenderer>().enabled) { var em = p.emission; em.enabled = false; }
+        FixFx(go.transform);
+        return go.transform;
+    }
+
+    // Fuegos pequeños (2026-12-09): variante "Simple" del paquete (solo llamas, sin chispas ni cenizas), sin distorsión.
+    public static readonly (string path, float scale, bool haze) SmallFx = (FxDir + "VFX_Fire_01_Small_Simple.prefab", 1f, false),
+        RopeFx = (FxDir + "VFX_Fire_01_Small_Simple.prefab", 0.18f, false), FuseFx = (FxDir + "VFX_Fire_01_Small_Simple.prefab", 0.12f, false);
+
+    /// <summary>
+    /// Fuego ancho (variante Medium "Simple"; escala 1 ≈ 1,1 m de alto y 45 cm de ancho) para lo que arde en el suelo o
+    /// envuelve un objeto: aceite, charco, "en llamas". Pocas llamas grandes: muchas pequeñas parecían pelillos
+    /// amarillos (queja del usuario, 2026-12-09).
+    /// </summary>
+    public static readonly (string path, float scale, bool haze) WideFx = (FxDir + "VFX_Fire_01_Medium_Simple.prefab", 1f, false);
+
+    /// <summary>Fuego suelto (<see cref="WideFx"/>) para lo que crea llamas en juego: el aceite derramado.</summary>
+    public const string FireFxPath = "Assets/ProcGen/Prefabs/Parts/PG_FireFx.prefab";
+
+    /// <summary>Tamaño de partícula de las llamas de un fuego (0,75 en Small, 1,5 en Medium): para saber de cuál se hizo.</summary>
+    public static float FxFlameSize(Transform fx)
+    {
+        if (fx == null) return 0f;
+        var ps = fx.GetComponentsInChildren<ParticleSystem>(true).FirstOrDefault(p => p.name == "Flames");
+        return ps != null ? ps.main.startSize.constantMax : 0f;
+    }
+
+    /// <summary>
+    /// Crea <see cref="FireFxPath"/> si no existe o si sigue siendo el pequeño de antes (se rehace en el mismo sitio:
+    /// conserva su GUID, así el derrame lo sigue usando). Null si falta el paquete.
+    /// </summary>
+    public static GameObject FireFxPrefab()
+    {
+        var p = AssetDatabase.LoadAssetAtPath<GameObject>(FireFxPath);
+        if (p != null && FxFlameSize(p.transform) >= 1f) return p;
+        var holder = new GameObject("tmp");
+        var fx = AddFx(holder.transform, WideFx);
+        if (fx == null) { Object.DestroyImmediate(holder); return p; }
+        fx.SetParent(null, false);
+        fx.name = "PG_FireFx";
+        fx.localPosition = Vector3.zero;
+        if (p != null) Debug.Log("[Setup] PG_FireFx: llamas más anchas (Medium)");
+        p = PrefabUtility.SaveAsPrefabAsset(fx.gameObject, FireFxPath);
+        Object.DestroyImmediate(fx.gameObject);
+        Object.DestroyImmediate(holder);
+        return p;
+    }
+
+    /// <summary>
+    /// Prefab ya creado con llamas de <see cref="TorchFlame"/> de malla (cuerdas de la guillotina, mecha del barril):
+    /// las cambia por fuego de partículas.
+    /// </summary>
+    public static void UpgradeFlameFx(string path, (string path, float scale, bool haze) fire)
+    {
+        var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+        if (asset == null || asset.GetComponentsInChildren<TorchFlame>(true).All(t => t.fx != null)) return;
+        var root = PrefabUtility.LoadPrefabContents(path);
+        int n = 0;
+        foreach (var tf in root.GetComponentsInChildren<TorchFlame>(true))
+        {
+            if (tf.fx != null) continue;
+            tf.fx = AddFx(tf.transform, fire);
+            if (tf.fx == null) continue;
+            if (tf.flameMesh != null) Object.DestroyImmediate(tf.flameMesh.gameObject);
+            tf.flameMesh = null;
+            n++;
+        }
+        if (n > 0)
+        {
+            PrefabUtility.SaveAsPrefabAsset(root, path);
+            Debug.Log($"[Setup] {System.IO.Path.GetFileNameWithoutExtension(path)}: fuego de partículas en {n} llamas");
+        }
+        PrefabUtility.UnloadPrefabContents(root);
+    }
+
+    /// <summary>
+    /// Ajusta el fuego del paquete a una llama pequeña. True si ha cambiado algo.
+    /// - Simulación en local con escala de la jerarquía: en espacio mundo Unity encoge el tamaño pero no la velocidad
+    ///   (salía una columna de motas de 1 m). En local todo encoge junto, y en la mano no se queda atrás al andar.
+    /// - Copias de sus materiales con el Depth Fade corto.
+    /// </summary>
+    static bool FixFx(Transform fx)
+    {
+        bool changed = false;
+        foreach (var ps in fx.GetComponentsInChildren<ParticleSystem>(true))
+        {
+            var main = ps.main;
+            if (main.simulationSpace != ParticleSystemSimulationSpace.Local || main.scalingMode != ParticleSystemScalingMode.Hierarchy)
+            {
+                main.simulationSpace = ParticleSystemSimulationSpace.Local;
+                main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+                changed = true;
+            }
+        }
+        foreach (var r in fx.GetComponentsInChildren<ParticleSystemRenderer>(true))
+        {
+            var mats = r.sharedMaterials;
+            bool c = false;
+            for (int i = 0; i < mats.Length; i++)
+            {
+                var m = FxMaterial(mats[i]);
+                if (m != mats[i]) { mats[i] = m; c = true; }
+            }
+            if (c) { r.sharedMaterials = mats; changed = true; }
+        }
+        return changed;
+    }
+
+    /// <summary>
+    /// Copia del material del paquete: Depth Fade corto, brillo ×0,25 (con 20-42, pensado para bloom, el naranja se
+    /// satura y sale amarillo verdoso) y, en las llamas, más cuerpo (OpacityBoost 3). Se crea una vez; los ajustes se
+    /// ponen solo si la copia sigue con el brillo del paquete (si se ha tocado a mano, no se pisa).
+    /// </summary>
+    static Material FxMaterial(Material src)
+    {
+        if (src == null || !src.HasProperty("_DepthFade")) return src;
+        string srcPath = AssetDatabase.GetAssetPath(src);
+        if (srcPath.StartsWith(FxMatDir))   // ya es una copia: buscar su original para ver si está sin ajustar
+        {
+            var orig = AssetDatabase.FindAssets(src.name.Replace("M_Fx_", "M_VFX_") + " t:Material", new[] { "Assets/Vefects" })
+                .Select(g => AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(g))).FirstOrDefault(x => x != null && x.name == src.name.Replace("M_Fx_", "M_VFX_"));
+            if (orig != null) TuneFxMaterial(src, orig);
+            return src;
+        }
+        string path = $"{FxMatDir}/M_Fx_{src.name.Replace("M_VFX_", "")}.mat";
+        var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (m == null)
+        {
+            if (!AssetDatabase.IsValidFolder(FxMatDir)) AssetDatabase.CreateFolder("Assets/ProcGen/Materials", "FireFx");
+            m = new Material(src);
+            AssetDatabase.CreateAsset(m, path);
+        }
+        TuneFxMaterial(m, src);
+        return m;
+    }
+
+    public const float FxEmission = 0.25f, FxFlameOpacity = 3f;
+    /// <summary>Brillos de pruebas anteriores (×1 = el del paquete; ×0,12 salía apagado): se cambian solos.</summary>
+    static readonly float[] OldFxEmission = { 1f, 0.12f };
+
+    static void TuneFxMaterial(Material m, Material src)
+    {
+        const string E = "_EmissionIntensity";
+        if (!m.HasProperty(E) || Mathf.Approximately(m.GetFloat(E), src.GetFloat(E) * FxEmission)
+            || !OldFxEmission.Any(k => Mathf.Approximately(m.GetFloat(E), src.GetFloat(E) * k))) return;
+        m.SetFloat(E, src.GetFloat(E) * FxEmission);
+        m.SetFloat("_DepthFade", FxDepthFade);
+        if (src.name.Contains("Fire") && m.HasProperty("_OpacityBoost")) m.SetFloat("_OpacityBoost", FxFlameOpacity);
+        EditorUtility.SetDirty(m);
+        AssetDatabase.SaveAssetIfDirty(m);
+    }
+
+    public const string PostProfilePath = "Assets/Settings/VP_Dungeon.asset";
+
+    /// <summary>
+    /// Tonemapping Neutral: lo muy iluminado se va comprimiendo en vez de quemarse en blanco (antes no había
+    /// postproceso). Perfil (solo se crea si no existe) + objeto "Postproceso" con un Volume global + postproceso
+    /// en la cámara del jugador.
+    /// </summary>
+    public static void SetupPostProcessing(Camera cam)
+    {
+        var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(PostProfilePath);
+        if (profile == null)
+        {
+            profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            AssetDatabase.CreateAsset(profile, PostProfilePath);
+            var tm = profile.Add<Tonemapping>(true);
+            tm.mode.Override(TonemappingMode.Neutral);
+            tm.name = "Tonemapping";
+            tm.hideFlags = HideFlags.HideInInspector | HideFlags.HideInHierarchy;
+            AssetDatabase.AddObjectToAsset(tm, profile);
+            EditorUtility.SetDirty(profile);
+            AssetDatabase.SaveAssets();
+            Debug.Log("[Setup] Perfil de postproceso creado: " + PostProfilePath);
+        }
+        var volume = Object.FindObjectsByType<Volume>(FindObjectsInactive.Include, FindObjectsSortMode.None).FirstOrDefault(v => v.sharedProfile == profile);
+        if (volume == null)
+        {
+            volume = new GameObject("Postproceso").AddComponent<Volume>();
+            volume.isGlobal = true;
+            volume.sharedProfile = profile;
+            EditorUtility.SetDirty(volume);
+        }
+        if (cam != null)
+        {
+            var data = cam.GetUniversalAdditionalCameraData();
+            data.renderPostProcessing = true;
+            EditorUtility.SetDirty(data);
+        }
+    }
+
     /// <param name="shadowTier">Resolución de sombra en URP: 0 Low, 1 Medium, 2 High.</param>
-    internal static GameObject Flame(Transform parent, Material mat, float intensity, float range, Vector3 size, int shadowTier)
+    /// <param name="fire">Fuego de partículas (path null = llama de malla de tamaño 'size').</param>
+    internal static GameObject Flame(Transform parent, Material mat, float intensity, float range, Vector3 size, int shadowTier,
+        (string path, float scale, bool haze) fire = default)
     {
         var flame = new GameObject("Flame");
         flame.transform.SetParent(parent, false);
-        var mesh = Part(flame.transform, PrimitiveType.Sphere, "FlameMesh", new Vector3(0f, size.y * 0.3f, 0f), size, Vector3.zero, mat);
+        var fx = AddFx(flame.transform, fire);
+        var mesh = fx != null ? null : Part(flame.transform, PrimitiveType.Sphere, "FlameMesh", new Vector3(0f, size.y * 0.3f, 0f), size, Vector3.zero, mat);
         var light = flame.AddComponent<Light>();
         light.type = LightType.Point;
         light.color = FlameLightColor;
@@ -173,7 +496,8 @@ public static class TorchSetup
         else Debug.LogWarning("[Setup] No encontré la resolución de sombra de URP; queda la de por defecto.");
         var tf = flame.AddComponent<TorchFlame>();
         tf.flameLight = light;
-        tf.flameMesh = mesh.transform;
+        tf.flameMesh = mesh != null ? mesh.transform : null;
+        tf.fx = fx;
         tf.baseIntensity = intensity;
         return flame;
     }
@@ -199,6 +523,19 @@ public static class TorchSetup
         if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
         if (m.HasProperty("_Color")) m.SetColor("_Color", c);
         AssetDatabase.CreateAsset(m, path);
+        return m;
+    }
+
+    /// <summary>Carbón de las marcas: casi negro, mate, iluminado (en la oscuridad no brilla).</summary>
+    internal static Material MarkMaterial()
+    {
+        var m = ProjectSetup.Mat("M_TorchMark", TorchMarks.Charcoal, null);
+        if (m.HasProperty("_Smoothness") && m.GetFloat("_Smoothness") > 0.05f)
+        {
+            m.SetFloat("_Smoothness", 0.05f);
+            EditorUtility.SetDirty(m);
+            AssetDatabase.SaveAssetIfDirty(m);
+        }
         return m;
     }
 
@@ -257,7 +594,12 @@ public static class TorchSetup
         var culling = builder.GetComponent<MapCulling>();
         if (culling == null) culling = builder.gameObject.AddComponent<MapCulling>();
         if (builder.GetComponent<TorchOnlyLighting>() == null) builder.gameObject.AddComponent<TorchOnlyLighting>();
+        var marks = builder.GetComponent<TorchMarks>();
+        if (marks == null) marks = builder.gameObject.AddComponent<TorchMarks>();
+        marks.material = MarkMaterial();
+        EditorUtility.SetDirty(marks);
         ConfigureShadowAtlas();
+        SetupPostProcessing(cameraPivot.GetComponent<Camera>());
         culling.viewer = cameraPivot;
         placer.looseTorchPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(TorchPath).GetComponent<TorchItem>();
         placer.brazierPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(BrazierPath).GetComponent<Flammable>();
@@ -358,6 +700,7 @@ public static class TorchSetup
 
         Object.DestroyImmediate(viewer.gameObject);
         culling.viewer = Camera.main != null ? Camera.main.transform : null;
+        ok &= TestMarks(builder, culling);
         builder.Clear();
         EditorSceneManager.SaveScene(scene);
         return ok;
@@ -521,5 +864,304 @@ public static class TorchSetup
         Object.DestroyImmediate(front.gameObject);
         Object.DestroyImmediate(back.gameObject);
         return ok;
+    }
+
+    // ------------------------------------------------------------------ marcas de carbón
+
+    /// <summary>
+    /// Marcas: pegadas a la superficie y de cara a quien mira, la antorcha toca el punto sin cruzar la cámara,
+    /// se cortan en las esquinas, no en lo que se mueve ni fuera de alcance ni con la antorcha guardada,
+    /// trazos largos que siguen, tope, una malla por módulo que se oculta con él y un mapa nuevo las borra.
+    /// </summary>
+    static bool TestMarks(MapBuilder builder, MapCulling culling)
+    {
+        bool ok = true;
+        void Fail(string m) { ok = false; Debug.LogError("[Test] Marcas: " + m); }
+        var marks = builder.GetComponent<TorchMarks>();
+        if (marks == null) { Fail("el MapBuilder no tiene TorchMarks"); return false; }
+        if (marks.material == null) Fail("TorchMarks sin material");
+        marks.Clear();
+        var temp = new List<GameObject>();
+        var o = new Vector3(1060f, 0f, 0f);
+        const float face = 1.2f;   // cara de la pared de prueba (z), mirando a -z
+        int maxPoints = marks.maxPoints, maxStroke = marks.maxStrokePoints;
+        var oldViewer = culling.viewer;
+        float oldDistance = culling.viewDistance;
+        string summary = "";
+        try
+        {
+            GameObject Box(Vector3 c, Vector3 size)
+            {
+                var b = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                temp.Add(b);
+                b.transform.position = c;
+                b.transform.localScale = size;
+                return b;
+            }
+            Box(o + new Vector3(0f, -0.5f, 2f), new Vector3(6f, 1f, 8f));     // suelo (cara en y = 0)
+            Box(o + new Vector3(0f, 1.5f, face + 0.1f), new Vector3(6f, 3f, 0.2f));
+            var root = new GameObject("TestPlayer");
+            temp.Add(root);
+            root.transform.position = o;
+            var eye = new GameObject("Eye").transform;
+            eye.SetParent(root.transform, false);
+            eye.localPosition = new Vector3(0f, 1.6f, 0f);
+            var hand = CreateHandRig(eye, false, true);
+            var marker = hand.GetComponent<TorchMarker>();
+            if (marker == null) { Fail("la mano no tiene TorchMarker"); return false; }
+            Physics.SyncTransforms();
+
+            void Move(float z) { root.transform.position = o + new Vector3(0f, 0f, z); }
+            void Sweep(Vector3 a, Vector3 b, bool release = true)
+            {
+                int steps = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(a, b) / 0.02f));
+                for (int i = 0; i <= steps; i++)
+                {
+                    eye.rotation = Quaternion.LookRotation(Vector3.Lerp(a, b, (float)i / steps) - eye.position);
+                    marker.Step(true);
+                }
+                if (release) marker.Step(false);
+            }
+            Vector3 W(float x, float y) => o + new Vector3(x, y, face);
+
+            // 0. Lo que lo activa: alzar la antorcha (clic derecho) contra la pared dibuja; sin alzarla, no.
+            var setRaise = typeof(HandTorch).GetProperty("RaiseHeld").GetSetMethod(true);
+            var update = typeof(TorchMarker).GetMethod("Update", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            void Frame(bool raised) { setRaise.Invoke(hand, new object[] { raised }); update.Invoke(marker, null); }
+            eye.rotation = Quaternion.LookRotation(W(0f, 1.5f) - eye.position);
+            Frame(false);
+            if (marker.IsDrawing) Fail("dibuja sin alzar la antorcha");
+            Frame(true);
+            if (!marker.IsDrawing) Fail("alzada contra la pared no dibuja");
+            Frame(false);
+            if (marker.IsDrawing) Fail("sigue dibujando al bajarla");
+            eye.rotation = Quaternion.LookRotation(Vector3.back);   // alzada al aire (detrás no hay nada): no dibuja
+            Frame(true);
+            if (marker.IsDrawing) Fail("alzada al aire dibuja");
+            Frame(false);
+            marks.Clear();
+
+            // 1. Una raya en la pared: un trazo pegado a ella; la antorcha toca el punto sin cruzar la cámara.
+            Sweep(W(-0.4f, 1.5f), W(0.4f, 1.5f), false);
+            marker.PoseHand(1f);
+            var fire = hand.Current.Fire.FirePosition;
+            float tipErr = Vector3.Distance(fire, marker.Target);
+            if (tipErr > 0.01f) Fail($"la antorcha no llega al punto que dibuja ({tipErr:0.000} m)");
+            if (Mathf.Abs(marker.Target.z - (o.z + face - marker.tipGap)) > 0.005f) Fail("la cabeza de la antorcha no queda delante de la pared");
+            float camGap = HandleUtility.DistancePointLine(eye.position, hand.transform.position, fire);
+            if (camGap < 0.15f) Fail($"el palo pasa por la cámara ({camGap:0.00} m)");
+            marker.Step(false);
+            // Pared muy cerca (0,4 m): tampoco.
+            Move(face - 0.4f);
+            Sweep(W(0.1f, 1.4f), W(0.2f, 1.4f), false);
+            marker.PoseHand(1f);
+            float camGapNear = HandleUtility.DistancePointLine(eye.position, hand.transform.position, hand.Current.Fire.FirePosition);
+            if (camGapNear < 0.15f) Fail($"con la pared cerca el palo pasa por la cámara ({camGapNear:0.00} m)");
+            marker.Step(false);
+            Move(0f);
+            if (marks.StrokeCount != 2) Fail($"dos rayas dan {marks.StrokeCount} trazos");
+            var s0 = marks.GetStroke(0);
+            int linePoints = s0.Count;
+            if (linePoints < 30) Fail($"pocos puntos en 80 cm ({linePoints})");
+            for (int i = 1; i < s0.Count; i++)
+                if (Vector3.Distance(s0.Point(i), s0.Point(i - 1)) < marker.spacing * 0.99f) { Fail("puntos más juntos que 'spacing'"); break; }
+            for (int i = 0; i < s0.Count; i++)
+                if (Mathf.Abs(s0.Point(i).z - (o.z + face)) > 0.002f) { Fail("un punto no está en la pared"); break; }
+            marks.Flush();
+            var mr = marks.ChunkRenderer(-1);
+            var mesh = mr != null ? mr.GetComponent<MeshFilter>().sharedMesh : null;
+            if (mesh == null || mesh.vertexCount != 2 * marks.PointCount) Fail($"malla rara ({(mesh != null ? mesh.vertexCount : 0)} vértices para {marks.PointCount} puntos)");
+            else
+            {
+                var vs = mesh.vertices;
+                var tris = mesh.triangles;
+                float z = o.z + face - marks.lift;
+                if (vs.Any(v => Mathf.Abs(v.z - z) > 0.0005f)) Fail("la cinta no está separada 'lift' de la pared");
+                for (int i = 0; i < tris.Length; i += 3)
+                    if (Vector3.Cross(vs[tris[i + 1]] - vs[tris[i]], vs[tris[i + 2]] - vs[tris[i]]).z >= 0f) { Fail("hay triángulos de espaldas (no se verían)"); break; }
+                float w = 0f;
+                for (int i = 0; i < 2 * linePoints; i += 2) w = Mathf.Max(w, Vector3.Distance(vs[i], vs[i + 1]));
+                if (w < marks.width * 0.8f || w > marks.width * 1.3f) Fail($"ancho raro ({w:0.000} m)");
+            }
+
+            // 2. De la pared al suelo por la esquina: cada trazo en una sola superficie (nunca cruza por el aire).
+            marks.Clear();
+            Move(0.6f);
+            Sweep(W(0.3f, 0.4f), W(0.3f, 0f), false);
+            Sweep(W(0.3f, 0f), o + new Vector3(0.3f, 0f, 0.95f));
+            int onWall = 0, onFloor = 0;
+            for (int k = 0; k < marks.StrokeCount; k++)
+            {
+                var s = marks.GetStroke(k);
+                bool wall = true, floor = true;
+                for (int i = 0; i < s.Count; i++)
+                {
+                    wall &= Mathf.Abs(s.Point(i).z - (o.z + face)) < 0.002f;
+                    floor &= Mathf.Abs(s.Point(i).y) < 0.002f;
+                }
+                if (wall) onWall++;
+                else if (floor) onFloor++;
+                else Fail($"el trazo {k} cruza la esquina");
+            }
+            if (onWall == 0 || onFloor == 0) Fail($"esquina: {onWall} trazos en la pared y {onFloor} en el suelo");
+            string corner = $"{marks.StrokeCount} trazos";
+
+            // 3. Nada en un objeto suelto, fuera de alcance ni con la antorcha guardada.
+            marks.Clear();
+            Move(0f);
+            var loose = Box(o + new Vector3(-0.8f, 1.4f, 0.9f), Vector3.one * 0.3f);
+            loose.AddComponent<Rigidbody>().isKinematic = true;
+            Physics.SyncTransforms();
+            Sweep(loose.transform.position + Vector3.left * 0.05f, loose.transform.position + Vector3.right * 0.05f);
+            if (marks.PointCount > 0) Fail("dibuja en un objeto suelto");
+            Move(-1.5f);
+            Sweep(W(-0.3f, 1.5f), W(0.3f, 1.5f));
+            if (marks.PointCount > 0) Fail("dibuja fuera de alcance");
+            Move(0f);
+            hand.ToggleStore();
+            Sweep(W(-0.3f, 1.5f), W(0.3f, 1.5f));
+            if (marks.PointCount > 0) Fail("dibuja con la antorcha guardada");
+            hand.ToggleStore();
+            Sweep(W(-0.3f, 1.5f), W(0.3f, 1.5f));
+            if (marks.PointCount == 0) Fail("no dibuja al volver a sacar la antorcha (apagada)");
+
+            // 4. Un trazo largo sigue en otro, sin hueco; y el tope borra los más viejos.
+            marks.Clear();
+            marks.maxStrokePoints = 20;
+            Sweep(W(-0.4f, 1.3f), W(0.4f, 1.3f));
+            if (marks.StrokeCount < 3) Fail($"un trazo largo no se parte ({marks.StrokeCount})");
+            for (int k = 1; k < marks.StrokeCount; k++)
+                if (Vector3.Distance(marks.GetStroke(k).Point(0), marks.GetStroke(k - 1).Last) > 0.001f) { Fail("hueco entre un trazo y el que sigue"); break; }
+            marks.maxStrokePoints = maxStroke;
+            marks.Clear();
+            int cap = linePoints * 5 / 2;   // caben dos rayas, no tres
+            marks.maxPoints = cap;
+            for (int k = 0; k < 3; k++) Sweep(W(-0.4f, 1.2f + 0.1f * k), W(0.4f, 1.2f + 0.1f * k));
+            if (marks.PointCount > cap) Fail($"pasa del tope ({marks.PointCount}/{cap})");
+            if (marks.StrokeCount == 0 || Mathf.Abs(marks.GetStroke(marks.StrokeCount - 1).Last.y - 1.4f) > 0.01f) Fail("el tope no deja el trazo más nuevo");
+            if (marks.StrokeCount >= 3) Fail("el tope no borra el trazo más viejo");
+            marks.maxPoints = maxPoints;
+
+            // 5. Mapa nuevo: se borran. En el mapa: malla del módulo, que se oculta con él.
+            if (marks.PointCount == 0) Sweep(W(-0.3f, 1.5f), W(0.3f, 1.5f));
+            builder.Generate(4242);
+            if (marks.PointCount != 0 || marks.StrokeCount != 0) Fail("un mapa nuevo no borra las marcas");
+            Physics.SyncTransforms();
+            var sp = builder.GetSpawnPoint().position + Vector3.up * 1.6f;
+            RaycastHit wallHit = default;
+            bool found = false;
+            foreach (var d in new[] { Vector3.forward, Vector3.right, Vector3.back, Vector3.left })
+                if (Physics.Raycast(sp, d, out var h, 8f, ~0, QueryTriggerInteraction.Ignore) && h.collider.attachedRigidbody == null
+                    && Mathf.Abs(h.normal.y) < 0.1f && h.distance > 1f && (!found || h.distance < wallHit.distance)) { wallHit = h; found = true; }
+            if (!found) Fail("no encuentro pared en la sala inicial");
+            else
+            {
+                int mod = builder.ModuleIndexAt(wallHit.point + wallHit.normal * 0.05f);
+                var n = wallHit.normal;
+                var r = Vector3.Cross(Vector3.up, -n);
+                root.transform.position = wallHit.point + n * 0.8f - Vector3.up * 1.6f;
+                Sweep(wallHit.point - r * 0.2f, wallHit.point + r * 0.2f);
+                marks.Flush();
+                var chunk = marks.ChunkRenderer(mod);
+                if (mod < 0 || chunk == null) Fail($"las marcas del mapa no van a la malla de su módulo ({mod})");
+                else
+                {
+                    var far = builder.Instances.Select((m, i) => (m, i)).OrderByDescending(t => Vector3.Distance(t.m.transform.position, wallHit.point)).First();
+                    var v = new GameObject("MarksViewer").transform;
+                    temp.Add(v.gameObject);
+                    v.position = far.m.transform.position + Vector3.up * 1.6f;
+                    culling.viewer = v;
+                    culling.viewDistance = 4f;
+                    culling.Rebuild();
+                    marks.SyncVisibility();
+                    if (culling.IsVisible(mod) || chunk.enabled) Fail($"las marcas no se ocultan con su módulo (visible {culling.IsVisible(mod)}, malla {chunk.enabled})");
+                    v.position = sp;
+                    culling.Refresh(true);
+                    marks.SyncVisibility();
+                    if (!chunk.enabled) Fail("las marcas no vuelven a verse con su módulo");
+                }
+            }
+            summary = $"raya de 80 cm = {linePoints} puntos, esquina = {corner}, cámara a {Mathf.Min(camGap, camGapNear):0.00} m del palo";
+        }
+        catch (System.Exception e) { Debug.LogException(e); ok = false; }
+        finally
+        {
+            marks.maxPoints = maxPoints;
+            marks.maxStrokePoints = maxStroke;
+            culling.viewer = oldViewer;
+            culling.viewDistance = oldDistance;
+            marks.Clear();
+            foreach (var go in temp) if (go != null) Object.DestroyImmediate(go);
+        }
+        Debug.Log($"[Test] Marcas: {summary} " + (ok ? "OK" : "con fallos"));
+        return ok;
+    }
+
+    /// <summary>
+    /// Capturas: con la mano de 'eye', dibuja una flecha en la pared más cercana a 'from' (a 1-8 m), llama a 'shoot'
+    /// con la antorcha tocando la punta de la flecha y deja la mano como estaba. False si no hay pared.
+    /// </summary>
+    public static bool ShootArrowMark(Transform eye, Vector3 from, System.Action shoot)
+    {
+        var marker = eye.GetComponentInChildren<TorchMarker>();
+        var marks = TorchMarks.Get();
+        if (marker == null || marks == null) return false;
+        Physics.SyncTransforms();
+        // Un trozo de pared fijo y plano donde quepa la flecha entera, con sitio libre delante para los ojos.
+        bool Fits(Vector3 eyePos, Vector3 center, Vector3 nrm, Vector3 right)
+        {
+            if (Physics.CheckSphere(eyePos, 0.25f, ~0, QueryTriggerInteraction.Ignore)) return false;
+            for (int i = 0; i < 9; i++)
+            {
+                var q = center + right * (0.4f * (i % 3 - 1)) + Vector3.up * (0.2f * (i / 3 - 1));
+                var d = q - eyePos;
+                if (!Physics.Raycast(eyePos, d.normalized, out var h, d.magnitude + 0.05f, ~0, QueryTriggerInteraction.Ignore)
+                    || h.collider.attachedRigidbody != null || Vector3.Distance(h.point, q) > 0.01f || Vector3.Angle(h.normal, nrm) > 5f) return false;
+            }
+            return true;
+        }
+        bool found = false;
+        Vector3 n = default, r = default, c = default;
+        foreach (var dir in new[] { Vector3.forward, Vector3.right, Vector3.back, Vector3.left })
+        {
+            if (!Physics.Raycast(from, dir, out var h, 8f, ~0, QueryTriggerInteraction.Ignore) || h.collider.attachedRigidbody != null
+                || Mathf.Abs(h.normal.y) > 0.1f || h.distance < 1f) continue;
+            var right = Vector3.Cross(Vector3.up, -h.normal);
+            for (int k = 0; k <= 16 && !found; k++)
+            {
+                var center = h.point + right * (0.3f * ((k + 1) / 2) * (k % 2 == 0 ? 1f : -1f)) - Vector3.up * 0.15f;
+                if (Fits(center + Vector3.up * 0.15f + h.normal * 0.9f, center, h.normal, right)) { found = true; n = h.normal; r = right; c = center; }
+            }
+            if (found) break;
+        }
+        if (!found) return false;
+        var hand = marker.transform;
+        hand.GetLocalPositionAndRotation(out var lp, out var lr);
+        var oldPos = eye.position;
+        var oldRot = eye.rotation;
+        eye.position = c + Vector3.up * 0.15f + n * 0.9f;
+        void Line(Vector3 a, Vector3 b, bool release)
+        {
+            int steps = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(a, b) / 0.01f));
+            for (int i = 0; i <= steps; i++)
+            {
+                eye.rotation = Quaternion.LookRotation(Vector3.Lerp(a, b, (float)i / steps) - eye.position);
+                marker.Step(true);
+            }
+            if (release) marker.Step(false);
+        }
+        var tip = c + r * 0.3f;
+        Line(c - r * 0.3f, tip, true);
+        Line(tip, tip - r * 0.14f + Vector3.up * 0.12f, true);
+        Line(tip, tip - r * 0.14f - Vector3.up * 0.12f, false);
+        eye.rotation = Quaternion.LookRotation(c - eye.position);
+        marker.PoseHand(1f);
+        marks.Flush();
+        shoot();
+        marker.Step(false);
+        marks.Flush();
+        hand.SetLocalPositionAndRotation(lp, lr);
+        eye.SetPositionAndRotation(oldPos, oldRot);
+        return true;
     }
 }

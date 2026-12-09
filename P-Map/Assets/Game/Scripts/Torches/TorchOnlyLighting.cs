@@ -7,7 +7,8 @@ using UnityEngine.Rendering.Universal;
 /// En Play deja como única luz la del fuego (antorchas y cualquier Flammable):
 /// - quita las luces que traigan los módulos en el mapa generado (las copias; los prefabs no se tocan),
 /// - apaga las demás luces de la escena (p. ej. la direccional),
-/// - pone la luz ambiente y los reflejos del cielo a negro.
+/// - deja una luz base muy tenue ('baseLight') para que donde no llega ningún fuego no sea negro total,
+/// - quita los reflejos del cielo.
 /// Fuera de Play no hace nada, para poder editar con luz.
 /// </summary>
 [RequireComponent(typeof(MapBuilder))]
@@ -15,9 +16,15 @@ public class TorchOnlyLighting : MonoBehaviour
 {
     public bool removeModuleLights = true;
     public bool disableOtherSceneLights = true;
-    [Tooltip("Luz ambiente. Negro = solo se ve lo que iluminan las antorchas.")]
-    public Color ambient = Color.black;
+    [Tooltip("Luz base donde no llega ningún fuego: 0 = negro total, 0,05 = 5 %.")]
+    [Range(0f, 0.3f)] public float baseLight = 0.05f;
+    [Tooltip("Color de la luz base (un poco frío: penumbra).")]
+    public Color baseTint = new Color(0.8f, 0.87f, 1f);
     [Range(0f, 1f)] public float skyReflections = 0f;
+
+    /// <summary>Color para RenderSettings.ambientLight. Unity lo pasa a lineal, así el render ve tinte × baseLight
+    /// de luz de verdad (5 % de la energía, no un 5 % de gris en pantalla).</summary>
+    public Color Ambient => (baseTint * baseLight).gamma;
 
     MapBuilder _builder;
 
@@ -47,7 +54,7 @@ public class TorchOnlyLighting : MonoBehaviour
     public void ApplyEnvironment()
     {
         RenderSettings.ambientMode = AmbientMode.Flat;
-        RenderSettings.ambientLight = ambient;
+        RenderSettings.ambientLight = Ambient;
         RenderSettings.reflectionIntensity = skyReflections;
     }
 

@@ -107,7 +107,7 @@ public class MapDebugHud : MonoBehaviour
             info += _playerHealth.IsDead ? "  ·  MUERTO (Intro para levantarte)" : $"  ·  vida {Mathf.CeilToInt(_playerHealth.Current)}/{Mathf.CeilToInt(_playerHealth.max)}";
         Shadowed(new Rect(10, 10, 1200, 22), info);
         Shadowed(new Rect(10, 30, 1200, 22), "Tab ver el mapa · F2 descubrirlo todo · F5 mapa nuevo · F6 repetir semilla · F1 ocultar · Esc soltar ratón");
-        Shadowed(new Rect(10, 50, 1200, 22), "Clic izq. espada · E hechizo (rueda / 1-9 elegir)   |   Antorcha: clic der. alzar · Q lanzar · G soltar · R guardar   |   F usar / abrir · mantén F agarrar (+ clic izq. lanzar)");
+        Shadowed(new Rect(10, 50, 1200, 22), "Clic izq. espada · E hechizo (rueda / 1-9 elegir)   |   Antorcha: clic der. alzar (contra una pared: marcar) · Q lanzar · G soltar · R guardar   |   F usar / abrir · mantén F agarrar (+ clic izq. lanzar)");
     }
 
     /// <summary>Al morir, aviso grande en el centro con la causa (siempre, aunque el HUD esté oculto).</summary>

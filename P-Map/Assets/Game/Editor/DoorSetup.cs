@@ -19,7 +19,10 @@ public static class DoorSetup
     public static void CreateParts(bool rebuild)
     {
         if (!rebuild && AssetDatabase.LoadAssetAtPath<GameObject>(SwingPath) != null && AssetDatabase.LoadAssetAtPath<GameObject>(GuillotinePath) != null)
+        {
+            TorchSetup.UpgradeFlameFx(GuillotinePath, TorchSetup.RopeFx);   // cuerdas con fuego de partículas (2026-12-09)
             return;
+        }
 
         var wood = ProjectSetup.Mat("M_DoorWood", new Color(0.34f, 0.21f, 0.12f), null);
         var iron = ProjectSetup.Mat("M_DoorIron", new Color(0.17f, 0.17f, 0.19f), null);
@@ -80,7 +83,7 @@ public static class DoorSetup
             var fp = new GameObject("FirePoint").transform;
             fp.SetParent(r.transform, false);
             fp.localPosition = new Vector3(0f, 1.5f, 0f);
-            var fl = TorchSetup.Flame(fp, flameMat, 1.2f, 4f, new Vector3(0.06f, 0.14f, 0.06f), 0);
+            var fl = TorchSetup.Flame(fp, flameMat, 1.2f, 4f, new Vector3(0.06f, 0.14f, 0.06f), 0, TorchSetup.RopeFx);
             fl.SetActive(false);
             var f = r.AddComponent<Flammable>();
             f.flame = fl;

@@ -24,11 +24,24 @@ public static class HazardSetup
     /// <summary>Charco de aceite y brasas (los usan el brasero y la vasija: hay que crearlos antes).</summary>
     public static void CreatePatches(bool rebuild)
     {
-        if (rebuild || AssetDatabase.LoadAssetAtPath<GameObject>(OnFireFxPath) == null) CreateOnFireFx();
+        // Fuego de partículas (2026-12-09): lo que siga con llamas de esferas, o con las muchas llamitas de la primera
+        // versión (pelillos amarillos), se rehace (son prefabs hechos por código).
+        bool fx = TorchSetup.FireFxPrefab() != null;
+        bool OldFx(string path) => fx && AssetDatabase.LoadAssetAtPath<GameObject>(path) is GameObject g
+            && g.GetComponentInChildren<OnFireFx>(true) is OnFireFx f
+            && (!f.particles || f.flames.Length == 0 || TorchSetup.FxFlameSize(f.flames[0]) < 1f);
+        bool OldEmber() => fx && AssetDatabase.LoadAssetAtPath<GameObject>(EmberPath) is GameObject g
+            && g.GetComponent<Ember>() is Ember e && e.flame != null
+            && (e.flame.GetComponent<MeshRenderer>() != null || TorchSetup.FxFlameSize(e.flame) < 1f || e.flame.localScale.x < EmberFlameScale * 0.9f);
+        if (!rebuild)
+            foreach (var (path, old) in new[] { (OnFireFxPath, OldFx(OnFireFxPath)), (PuddlePath, OldFx(PuddlePath)), (EmberPath, OldEmber()) })
+                if (old) Debug.Log($"[Setup] {System.IO.Path.GetFileNameWithoutExtension(path)}: se rehace con fuego de partículas (pocas llamas grandes)");
+        if (rebuild || AssetDatabase.LoadAssetAtPath<GameObject>(OnFireFxPath) == null || OldFx(OnFireFxPath)) CreateOnFireFx();
         if (rebuild || AssetDatabase.LoadAssetAtPath<GameObject>(SpillPath) == null) CreateSpill();
+        else UpgradeSpill();
         if (AssetDatabase.LoadAssetAtPath<GameObject>(OldEmbersPath) != null) AssetDatabase.DeleteAsset(OldEmbersPath);
-        if (rebuild || AssetDatabase.LoadAssetAtPath<GameObject>(EmberPath) == null) CreateEmber();
-        if (!rebuild && AssetDatabase.LoadAssetAtPath<GameObject>(PuddlePath) != null)
+        if (rebuild || AssetDatabase.LoadAssetAtPath<GameObject>(EmberPath) == null || OldEmber()) CreateEmber();
+        if (!rebuild && AssetDatabase.LoadAssetAtPath<GameObject>(PuddlePath) != null && !OldFx(PuddlePath))
             return;
         var oil = ProjectSetup.Mat("M_Oil", new Color(0.06f, 0.045f, 0.02f), null);
         if (oil.HasProperty("_Smoothness")) { oil.SetFloat("_Smoothness", 0.92f); EditorUtility.SetDirty(oil); }
@@ -73,15 +86,28 @@ public static class HazardSetup
         rb.interpolation = RigidbodyInterpolation.Interpolate;
         rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
 
-        var flame = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-        flame.name = "Flame";
-        Object.DestroyImmediate(flame.GetComponent<Collider>());
-        flame.transform.SetParent(go.transform, false);
-        flame.transform.localScale = new Vector3(0.05f, 0.11f, 0.05f);
-        flame.transform.localPosition = new Vector3(0f, 0.06f, 0f);
-        var fmr = flame.GetComponent<MeshRenderer>();
-        fmr.sharedMaterial = TorchSetup.FlameMaterial();
-        fmr.shadowCastingMode = ShadowCastingMode.Off;
+        // Llamita: fuego de partículas ancho (2026-12-09; ~20 cm de alto, la escala la anima Ember; solo en los
+        // carbones grandes, ver Ember.flameMinSize) o, sin el paquete, una esfera.
+        var pf = TorchSetup.AddFx(go.transform, (TorchSetup.WideFx.path, EmberFlameScale, false));
+        GameObject flame;
+        if (pf != null)
+        {
+            flame = pf.gameObject;
+            flame.name = "Flame";
+            pf.localPosition = new Vector3(0f, 0.02f, 0f);
+        }
+        else
+        {
+            flame = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            flame.name = "Flame";
+            Object.DestroyImmediate(flame.GetComponent<Collider>());
+            flame.transform.SetParent(go.transform, false);
+            flame.transform.localScale = new Vector3(0.05f, 0.11f, 0.05f);
+            flame.transform.localPosition = new Vector3(0f, 0.06f, 0f);
+            var fmr = flame.GetComponent<MeshRenderer>();
+            fmr.sharedMaterial = TorchSetup.FlameMaterial();
+            fmr.shadowCastingMode = ShadowCastingMode.Off;
+        }
         flame.SetActive(false);
 
         var f = go.AddComponent<Flammable>();
@@ -102,6 +128,9 @@ public static class HazardSetup
         Object.DestroyImmediate(go);
     }
 
+    /// <summary>Escala de la llama (ancha) de un carbón (antes estrecha a 0,13 en todos: 16 motitas; ahora en menos).</summary>
+    const float EmberFlameScale = 0.17f;
+
     /// <summary>Aceite derramado (OilSpill): la malla se genera al derramarse.</summary>
     static void CreateSpill()
     {
@@ -112,18 +141,36 @@ public static class HazardSetup
         var mr = go.AddComponent<MeshRenderer>();
         mr.sharedMaterial = oil;
         mr.shadowCastingMode = ShadowCastingMode.Off;
-        go.AddComponent<OilSpill>().flameMaterial = TorchSetup.FlameMaterial();
+        var spill = go.AddComponent<OilSpill>();
+        spill.flameMaterial = TorchSetup.FlameMaterial();
+        spill.flamePrefab = TorchSetup.FireFxPrefab();
         PrefabUtility.SaveAsPrefabAsset(go, SpillPath);
         Object.DestroyImmediate(go);
         AssetDatabase.SaveAssets();
     }
 
-    /// <summary>Efecto "en llamas": 6 llamitas + luz. Va en Resources para que OnFire lo cargue en cualquier objeto.</summary>
+    /// <summary>Derrame ya creado: le pone el fuego de partículas (2026-12-09) sin tocar lo demás.</summary>
+    static void UpgradeSpill()
+    {
+        var asset = AssetDatabase.LoadAssetAtPath<GameObject>(SpillPath);
+        var fx = TorchSetup.FireFxPrefab();
+        if (asset == null || fx == null || asset.GetComponent<OilSpill>() is not OilSpill s || s.flamePrefab != null) return;
+        var root = PrefabUtility.LoadPrefabContents(SpillPath);
+        root.GetComponent<OilSpill>().flamePrefab = fx;
+        PrefabUtility.SaveAsPrefabAsset(root, SpillPath);
+        PrefabUtility.UnloadPrefabContents(root);
+        Debug.Log("[Setup] PG_OilSpill: fuego de partículas");
+    }
+
+    /// <summary>
+    /// Efecto "en llamas": hasta 3 fuegos grandes (OnFireFx usa 1-3 según el tamaño) + luz. Va en Resources para que
+    /// OnFire lo cargue en cualquier objeto. Sin el paquete Vefects, 6 llamitas de esferas.
+    /// </summary>
     static void CreateOnFireFx()
     {
         if (!AssetDatabase.IsValidFolder("Assets/Game/Resources")) AssetDatabase.CreateFolder("Assets/Game", "Resources");
         var go = new GameObject("OnFireFx");
-        BuildFireFx(go, 6, 2f, false, false);   // sin sombras: barato, puede haber varios a la vez
+        BuildFireFx(go, TorchSetup.FireFxPrefab() != null ? 3 : 6, 2f, false, false);   // sin sombras: barato, puede haber varios a la vez
         PrefabUtility.SaveAsPrefabAsset(go, OnFireFxPath);
         Object.DestroyImmediate(go);
     }
@@ -138,6 +185,16 @@ public static class HazardSetup
         var flames = new List<Transform>();
         for (int i = 0; i < count; i++)
         {
+            // Fuego de partículas del paquete Vefects (2026-12-09), el ancho; sin él, esferas como antes.
+            var pf = TorchSetup.AddFx(go.transform, TorchSetup.WideFx);
+            if (pf != null)
+            {
+                pf.name = "Flame";
+                pf.localPosition = Vector3.zero;
+                fx.particles = true;
+                flames.Add(pf);
+                continue;
+            }
             var f = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             f.name = "Flame";
             Object.DestroyImmediate(f.GetComponent<Collider>());
@@ -190,7 +247,7 @@ public static class HazardSetup
         fp.localPosition = new Vector3(0f, 0.05f, 0f);
         var flame = new GameObject("Flames");
         flame.transform.SetParent(fp, false);
-        BuildFireFx(flame, 9, 3f, true, true).Fit(new Bounds(Vector3.zero, new Vector3(2f, 0.1f, 2f)), false);
+        BuildFireFx(flame, TorchSetup.FireFxPrefab() != null ? 5 : 9, 3f, true, true).Fit(new Bounds(Vector3.zero, new Vector3(2f, 0.1f, 2f)), false);
         flame.SetActive(false);
         var f = go.AddComponent<Flammable>();
         f.flame = flame;
@@ -211,7 +268,11 @@ public static class HazardSetup
     {
         CreatePatches(rebuild);
         if (rebuild || AssetDatabase.LoadAssetAtPath<GameObject>(JarPath) == null) CreateJar();
-        if (!rebuild && AssetDatabase.LoadAssetAtPath<GameObject>(BarrelPath) != null) return;
+        if (!rebuild && AssetDatabase.LoadAssetAtPath<GameObject>(BarrelPath) != null)
+        {
+            TorchSetup.UpgradeFlameFx(BarrelPath, TorchSetup.FuseFx);   // mecha con fuego de partículas (2026-12-09)
+            return;
+        }
 
         var wood = ProjectSetup.Mat("M_DoorWood", new Color(0.34f, 0.21f, 0.12f), null);
         var red = ProjectSetup.Mat("M_PowderRed", new Color(0.45f, 0.06f, 0.04f), null);
@@ -231,7 +292,7 @@ public static class HazardSetup
         var tip = new GameObject("FuseTip").transform;
         tip.SetParent(go.transform, false);
         tip.localPosition = new Vector3(0.12f, 1.02f, 0.08f);
-        var fuseFlame = TorchSetup.Flame(tip, flameMat, 1.5f, 4f, new Vector3(0.05f, 0.09f, 0.05f), 0);
+        var fuseFlame = TorchSetup.Flame(tip, flameMat, 1.5f, 4f, new Vector3(0.05f, 0.09f, 0.05f), 0, TorchSetup.FuseFx);
         fuseFlame.SetActive(false);
         var center = new GameObject("FirePoint").transform;
         center.SetParent(go.transform, false);

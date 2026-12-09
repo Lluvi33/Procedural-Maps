@@ -38,6 +38,10 @@ namespace ProcGen
         public int VisibleCount { get; private set; }
         public int CurrentModule => _lastModule;
 
+        /// <summary>Si el módulo i se ve ahora (true si no hay culling o i no es un módulo). Para lo que se crea después
+        /// de recoger los renderers y no cuelga del módulo (las marcas de carbón).</summary>
+        public bool IsVisible(int i) => _visible == null || i < 0 || i >= _visible.Length || _visible[i];
+
         void OnEnable()
         {
             _builder.Generated += OnGenerated;

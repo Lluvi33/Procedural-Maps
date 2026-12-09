@@ -532,20 +532,36 @@ public static class ProjectSetup
     [MenuItem("Tools/ProcGen/3. Capturas (cenital + interior) en /Screenshots")]
     public static void CaptureMenu() => CaptureShots(System.IO.Path.GetFullPath("Screenshots"), 12345);
 
-    /// <summary>Línea de comandos: -executeMethod ProjectSetup.BatchCapture -shotDir RUTA [-seed N]</summary>
+    /// <summary>
+    /// Línea de comandos: -executeMethod ProjectSetup.BatchCapture -shotDir RUTA [-seed N] [-tonemap none|neutral|aces]
+    /// (-tonemap prueba otro tonemapping solo en estas capturas, sin guardarlo).
+    /// </summary>
     public static void BatchCapture()
     {
         var args = System.Environment.GetCommandLineArgs();
         string dir = System.IO.Path.GetFullPath("Screenshots");
         int seed = 12345;
+        string tonemap = null;
         for (int i = 0; i < args.Length - 1; i++)
         {
             if (args[i] == "-shotDir") dir = args[i + 1];
             if (args[i] == "-seed") int.TryParse(args[i + 1], out seed);
+            if (args[i] == "-tonemap") tonemap = args[i + 1].ToLowerInvariant();
+        }
+        UnityEngine.Rendering.Universal.Tonemapping tm = null;
+        var oldMode = UnityEngine.Rendering.Universal.TonemappingMode.None;
+        var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(TorchSetup.PostProfilePath);
+        if (tonemap != null && profile != null && profile.TryGet(out tm))
+        {
+            oldMode = tm.mode.value;
+            tm.mode.value = tonemap == "aces" ? UnityEngine.Rendering.Universal.TonemappingMode.ACES
+                          : tonemap == "neutral" ? UnityEngine.Rendering.Universal.TonemappingMode.Neutral
+                          : UnityEngine.Rendering.Universal.TonemappingMode.None;
         }
         bool ok = true;
         try { CaptureShots(dir, seed); }
         catch (System.Exception e) { Debug.LogException(e); ok = false; }
+        if (tm != null) tm.mode.value = oldMode;
         EditorApplication.Exit(ok ? 0 : 1);
     }
 
@@ -563,6 +579,7 @@ public static class ProjectSetup
         foreach (var r in builder.MapRoot.GetComponentsInChildren<Renderer>()) b.Encapsulate(r.bounds);
         var camGo = new GameObject("ShotCam");
         var cam = camGo.AddComponent<Camera>();
+        UnityEngine.Rendering.Universal.CameraExtensions.GetUniversalAdditionalCameraData(cam).renderPostProcessing = true;   // como en el juego
         cam.orthographic = true;
         cam.orthographicSize = Mathf.Max(b.extents.x, b.extents.z) + 2f;
         cam.transform.SetPositionAndRotation(b.center + Vector3.up * 50f, Quaternion.Euler(90f, 0f, 0f));
@@ -608,6 +625,13 @@ public static class ProjectSetup
         Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_sword_end.png"), 1280, 720);
         Object.DestroyImmediate(handSword.gameObject);
 
+        // Marca de carbón: una flecha en la pared más cercana al spawn, con la antorcha tocando la punta.
+        TorchSetup.ShootArrowMark(cam.transform, sp.position + Vector3.up * 1.6f, () =>
+        {
+            if (culling != null) culling.Refresh(true);
+            Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_marks.png"), 1280, 720);
+        });
+
         // Primer plano de una antorcha encendida (sala inicial) y otra apagada
         if (placer != null)
         {
@@ -621,6 +645,15 @@ public static class ProjectSetup
                 cam.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(t.FlamePosition - pos));
                 if (culling != null) culling.Refresh(true);
                 Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_{name}.png"), 1280, 720);
+            }
+            // Fuego de cerca (antorcha de pared a 0,9 m).
+            if (lit != null)
+            {
+                var fwd = lit.transform.forward;
+                var pos = lit.FlamePosition + fwd * 0.85f + Vector3.Cross(Vector3.up, fwd) * 0.25f - Vector3.up * 0.05f;
+                cam.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(lit.FlamePosition + Vector3.up * 0.08f - pos));
+                if (culling != null) culling.Refresh(true);
+                Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_fire_close.png"), 1280, 720);
             }
         }
 
@@ -851,6 +884,23 @@ public static class ProjectSetup
             }
         }
 
+        // Lejos de todo fuego y sin la antorcha de la mano: solo la luz base de la mazmorra.
+        {
+            var fires = Object.FindObjectsByType<Light>(FindObjectsSortMode.None)
+                .Where(l => l.enabled && TorchOnlyLighting.IsTorchLight(l) && !l.transform.IsChildOf(cam.transform)).Select(l => l.transform.position).ToList();
+            var darkest = builder.Instances.Where(m => m.transform.position.y < 1f)
+                .OrderByDescending(m => fires.Count == 0 ? 0f : fires.Min(p => Vector3.Distance(p, m.transform.position))).FirstOrDefault();
+            if (darkest != null)
+            {
+                var own = cam.GetComponentsInChildren<Light>().Where(l => l.enabled).ToList();
+                foreach (var l in own) l.enabled = false;
+                cam.transform.SetPositionAndRotation(darkest.transform.position + Vector3.up * 1.6f, Quaternion.Euler(8f, darkest.transform.eulerAngles.y + 30f, 0f));
+                if (culling != null) culling.Refresh(true);
+                Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_dark_base.png"), 1280, 720);
+                foreach (var l in own) l.enabled = true;
+            }
+        }
+
         // Sala con agujero: desde el borde mirando abajo, y desde la sala de aterrizaje mirando arriba.
         // Busca la primera semilla (desde la de las capturas) con un agujero enlazado y monta ese mapa.
         var hshapes = ProcGen.LayoutGenerator.BuildShapes(builder.moduleSet, builder.settings.corridorTag);
@@ -877,7 +927,7 @@ public static class ProjectSetup
             away = away.sqrMagnitude > 0.01f ? away.normalized : Vector3.forward;
             var tp = holeC + away * 2.4f + Vector3.up * 1.7f;
             cam.transform.SetPositionAndRotation(tp, Quaternion.LookRotation(holeC + Vector3.down * 1.5f - tp));
-            if (culling != null) { culling.viewer = cam.transform; culling.Refresh(true); }
+            if (culling != null) { culling.viewer = cam.transform; culling.Rebuild(); }   // mapa nuevo: recoger sus módulos
             Render(cam, System.IO.Path.Combine(dir, $"map_{seed}_hole_top.png"), 1280, 720);
             // Abajo: en una esquina de la sala de aterrizaje mirando al agujero del techo.
             var lc = land.GetConnectors()[link.connB].transform.position;   // agujero del techo (y = techo)
@@ -903,6 +953,12 @@ public static class ProjectSetup
 
     static void Render(Camera cam, string path, int w, int h)
     {
+        // Fuera de Play las llamas no se actualizan solas: coloca su luz (apartada de las paredes) antes de la foto.
+        foreach (var f in Object.FindObjectsByType<TorchFlame>(FindObjectsSortMode.None)) f.PlaceLight();
+        // Ni las partículas: se simula 1,5 s de cada fuego (de su sistema raíz, con los hijos).
+        foreach (var ps in Object.FindObjectsByType<ParticleSystem>(FindObjectsSortMode.None))
+            if (ps.transform.parent == null || ps.transform.parent.GetComponentInParent<ParticleSystem>() == null)
+                ps.Simulate(1.5f, true, true);
         var rt = new RenderTexture(w, h, 24);
         cam.targetTexture = rt;
         cam.Render();

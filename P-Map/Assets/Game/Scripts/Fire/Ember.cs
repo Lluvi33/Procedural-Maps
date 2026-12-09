@@ -15,8 +15,11 @@ public class Ember : MonoBehaviour
     public Collider roundCollider;
     public Collider chunkCollider;
     public Transform flame;
-    public Color hot = new Color(1f, 0.42f, 0.08f);
-    public float glow = 4f;
+    [Tooltip("Solo los carbones de este tamaño o más llevan llama (~la mitad): 16 llamitas parecían motas; menos y más grandes se ven mejor. Los demás solo brillan.")]
+    public float flameMinSize = 1.05f;
+    // Brillo naranja (antes 1/0,42/0,08 × 4: con tanto brillo el naranja se saturaba y salía amarillo limón).
+    public Color hot = new Color(1f, 0.36f, 0.06f);
+    public float glow = 2.2f;
     public Color dead = new Color(0.07f, 0.06f, 0.05f);
     [Tooltip("Segundos que se queda apagado (negro) antes de desaparecer.")]
     public float ashTime = 4f;
@@ -34,6 +37,7 @@ public class Ember : MonoBehaviour
     float _dark = -1f;
     float _seed;
     Vector3 _flameScale;
+    bool? _particles;
 
     void Awake()
     {
@@ -53,6 +57,13 @@ public class Ember : MonoBehaviour
         if (roundCollider != null) roundCollider.enabled = round;
         if (chunkCollider != null) chunkCollider.enabled = !round;
         transform.localScale = Vector3.one * size;
+        if (size < flameMinSize && flame != null)
+        {
+            // Sin llama: solo brilla (el fuego sigue ahí: prende y quema igual).
+            if (Fire.flame == flame.gameObject) Fire.flame = null;
+            if (Application.isPlaying) Destroy(flame.gameObject); else DestroyImmediate(flame.gameObject);
+            flame = null;
+        }
         Body.mass = mass;
         Body.angularDamping = round ? 1f : 2.5f;   // lo redondo sigue rodando, el trozo se para
     }
@@ -99,7 +110,9 @@ public class Ember : MonoBehaviour
             float s = Mathf.Clamp01(k * 1.4f) * (0.8f + 0.4f * Mathf.PerlinNoise(Time.time * 9f, _seed));
             flame.localScale = _flameScale * s;
             flame.rotation = Quaternion.identity;   // la llama siempre hacia arriba, aunque el carbón ruede
-            flame.position = transform.position + Vector3.up * (_flameScale.y * s * 0.5f);
+            // Esfera: su centro a media altura. Fuego de partículas: nace en su base, justo encima del carbón.
+            _particles ??= flame.GetComponent<ParticleSystem>() != null;
+            flame.position = transform.position + Vector3.up * (_particles.Value ? 0.025f : _flameScale.y * s * 0.5f);
         }
     }
 }

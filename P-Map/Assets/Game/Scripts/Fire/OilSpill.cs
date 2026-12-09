@@ -76,6 +76,10 @@ public class OilSpill : MonoBehaviour, IPlacedProp
     public float damagePerSecond = 15f;
     public float catchFireSeconds = 3f;
     public Material flameMaterial;
+    [Tooltip("Fuego de partículas (escala 1 ≈ 1 m de llama), uno por zona de 'fxBlock' celdas. Vacío = esferas con flameMaterial.")]
+    public GameObject flamePrefab;
+    [Tooltip("Lado en celdas de la zona que lleva un fuego de partículas (12 = 48 cm): pocas llamas grandes se ven mejor que muchas pequeñas.")]
+    public int fxBlock = 12;
 
     const byte Dry = 0, Oil = 1, Burning = 2, Burnt = 3;
     const int FlameBlock = 5, LightBlock = 32;
@@ -111,10 +115,13 @@ public class OilSpill : MonoBehaviour, IPlacedProp
     float _clock, _fireAcc, _dmgAcc, _contact;
     int _contactFrame = -1, _burnt;
     readonly List<int> _burning = new List<int>();
-    int _nb, _nl;
+    int _nb, _nl, _nv, _vb;
     int[] _blockCount, _lightCount;
     Vector3[] _blockSum, _lightSum;
-    Transform[] _flames;
+    Transform[] _flames;   // por zona visual (_vb celdas de lado)
+    int[] _visCount;
+    Vector3[] _visSum;
+    readonly List<int> _activeVis = new List<int>();
     Light[] _lights;
     readonly List<int> _activeBlocks = new List<int>();
     readonly List<int> _activeLights = new List<int>();
@@ -281,7 +288,11 @@ public class OilSpill : MonoBehaviour, IPlacedProp
         _nl = (_n + LightBlock - 1) / LightBlock;
         _blockCount = new int[_nb * _nb];
         _blockSum = new Vector3[_nb * _nb];
-        _flames = new Transform[_nb * _nb];
+        _vb = flamePrefab != null ? Mathf.Max(FlameBlock, fxBlock) : FlameBlock;
+        _nv = (_n + _vb - 1) / _vb;
+        _visCount = new int[_nv * _nv];
+        _visSum = new Vector3[_nv * _nv];
+        _flames = new Transform[_nv * _nv];
         _lightCount = new int[_nl * _nl];
         _lightSum = new Vector3[_nl * _nl];
         _lights = new Light[_nl * _nl];
@@ -976,12 +987,17 @@ public class OilSpill : MonoBehaviour, IPlacedProp
 
     int BlockOf(int i) => (i % _n) / FlameBlock + (i / _n) / FlameBlock * _nb;
     int LightOf(int i) => (i % _n) / LightBlock + (i / _n) / LightBlock * _nl;
+    int VisOf(int i) => (i % _n) / _vb + (i / _n) / _vb * _nv;
 
-    /// <summary>Llamas por bloques de 20 cm y una luz por cada ~1,3 m de aceite ardiendo.</summary>
+    /// <summary>
+    /// Fuego por bloques de 20 cm (contagio), llamas por zonas de 'fxBlock' celdas (o 20 cm con esferas) y una luz
+    /// por cada ~1,3 m de aceite ardiendo.
+    /// </summary>
     void UpdateBlocks()
     {
         foreach (int b in _activeBlocks) { _blockCount[b] = 0; _blockSum[b] = Vector3.zero; }
         foreach (int l in _activeLights) { _lightCount[l] = 0; _lightSum[l] = Vector3.zero; }
+        foreach (int v in _activeVis) { _visCount[v] = 0; _visSum[v] = Vector3.zero; }
         foreach (int i in _burning)
         {
             if (_state[i] != Burning) continue;
@@ -994,17 +1010,23 @@ public class OilSpill : MonoBehaviour, IPlacedProp
             if (_lightCount[l] == 0 && !_activeLights.Contains(l)) _activeLights.Add(l);
             _lightCount[l]++;
             _lightSum[l] += p;
+            int v = VisOf(i);
+            if (_visCount[v] == 0 && !_activeVis.Contains(v)) _activeVis.Add(v);
+            _visCount[v]++;
+            _visSum[v] += p;
         }
         for (int k = _activeBlocks.Count - 1; k >= 0; k--)
+            if (_blockCount[_activeBlocks[k]] == 0) _activeBlocks.RemoveAt(k);
+        for (int k = _activeVis.Count - 1; k >= 0; k--)
         {
-            int b = _activeBlocks[k];
-            if (_blockCount[b] == 0)
+            int v = _activeVis[k];
+            if (_visCount[v] == 0)
             {
-                Kill(_flames[b]);
-                _flames[b] = null;
-                _activeBlocks.RemoveAt(k);
+                KillFlame(_flames[v]);
+                _flames[v] = null;
+                _activeVis.RemoveAt(k);
             }
-            else if (_flames[b] == null && flameMaterial != null) _flames[b] = MakeFlame();
+            else if (_flames[v] == null && (flamePrefab != null || flameMaterial != null)) _flames[v] = MakeFlame();
         }
         for (int k = _activeLights.Count - 1; k >= 0; k--)
         {
@@ -1066,6 +1088,13 @@ public class OilSpill : MonoBehaviour, IPlacedProp
 
     Transform MakeFlame()
     {
+        if (flamePrefab != null)
+        {
+            var p = Instantiate(flamePrefab, transform);
+            p.name = "OilFlame";
+            p.transform.localScale = Vector3.one * 0.01f;   // crece en Animate
+            return p.transform;
+        }
         if (_sphere == null)
         {
             var tmp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -1100,11 +1129,22 @@ public class OilSpill : MonoBehaviour, IPlacedProp
         if (Application.isPlaying) Destroy(t.gameObject); else DestroyImmediate(t.gameObject);
     }
 
+    /// <summary>Llama de un bloque que se ha consumido: el fuego de partículas deja de echar llamas y se va apagando.</summary>
+    void KillFlame(Transform t)
+    {
+        if (t == null) return;
+        var ps = Application.isPlaying ? t.GetComponent<ParticleSystem>() : null;
+        if (ps == null) { Kill(t); return; }
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+        Destroy(t.gameObject, 1.2f);
+    }
+
     void ClearFire()
     {
         if (_flames != null) foreach (var f in _flames) Kill(f);
         if (_lights != null) foreach (var l in _lights) if (l != null) Kill(l.transform);
         _activeBlocks.Clear();
+        _activeVis.Clear();
         _activeLights.Clear();
         _burning.Clear();
         _fire.Clear();
@@ -1116,13 +1156,26 @@ public class OilSpill : MonoBehaviour, IPlacedProp
     void Animate()
     {
         float t = Application.isPlaying ? Time.time : 0f;
-        foreach (int b in _activeBlocks)
+        foreach (int b in _activeVis)
         {
             var f = _flames[b];
-            if (f == null || _blockCount[b] == 0) continue;
-            var c = _blockSum[b] / _blockCount[b];
+            if (f == null || _visCount[b] == 0) continue;
+            var c = _visSum[b] / _visCount[b];
+            float full = _visCount[b] / (float)(_vb * _vb);
+            if (flamePrefab != null)
+            {
+                // Fuego de partículas: uno por zona de ~50 cm, en el centro de lo que arde en ella (ya se mueve solo).
+                // Zona entera ardiendo ≈ 70 cm de llama; unas gotas, ~25 cm. Crece y mengua suave.
+                f.position = c + Vector3.up * 0.005f;
+                f.rotation = Quaternion.identity;
+                float target = (0.22f + 0.42f * Mathf.Sqrt(full)) * (0.85f + 0.3f * Hash01(b * 13 + 5));
+                float cur = f.localScale.x;
+                float next = Application.isPlaying ? Mathf.MoveTowards(cur, target, Time.deltaTime * 0.6f) : target;
+                f.localScale = Vector3.one * next;
+                continue;
+            }
             // Tamaño según cuánto arde en el bloque, distinto en cada uno (si no, parecen un collar de bolas).
-            float s = (0.05f + 0.11f * Mathf.Sqrt(_blockCount[b] / (float)(FlameBlock * FlameBlock))) * (0.7f + 0.6f * Hash01(b * 13 + 5));
+            float s = (0.05f + 0.11f * Mathf.Sqrt(full)) * (0.7f + 0.6f * Hash01(b * 13 + 5));
             float k = Mathf.Repeat(t * 1.5f + b * 0.37f, 1f);
             s *= 0.9f + 0.5f * Mathf.Sin(k * Mathf.PI);
             float a = Hash01(b * 7 + 1) * Mathf.PI * 2f;

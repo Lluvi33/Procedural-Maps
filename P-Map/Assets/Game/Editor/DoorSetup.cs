@@ -291,7 +291,55 @@ public static class DoorSetup
         d.Toggle(Vector3.zero);
         Run(80);
         if (d.Free || Mathf.Abs(d.Angle) > 0.1f) Fail("E no la cierra tras moverla a golpes");
-        Debug.Log($"[Test] Puerta batiente: empujada a 4 m/s → {pushed:0}° en 0,5 s (se para en {rest:0}°); golpes flojo {soft:0}°, fuerte {hard:0}°, junto a la bisagra {nearHinge:0}°");
+        // Muebles con física detrás (2026-12-09: "si abro una puerta y hay algo detrás que se empuje, nunca que quede atrancada"):
+        // abrirla con F o de un golpe aparta el cofre y la mesa y llega hasta el tope.
+        string furniture = "";
+        var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        temp.Add(floor);
+        floor.transform.position = d.transform.position + new Vector3(0f, -0.1f, 0f);
+        floor.transform.localScale = new Vector3(8f, 0.2f, 8f);
+        var simMode = Physics.simulationMode;
+        Physics.simulationMode = SimulationMode.Script;
+        void RunSim(int steps)
+        {
+            for (int i = 0; i < steps; i++) { d.Step(0.02f); Physics.SyncTransforms(); Physics.Simulate(0.02f); }
+        }
+        // Lo que abre el mismo golpe sin nada detrás (con muebles tiene que abrir lo mismo: la puerta no se frena con ellos).
+        var hitPoint = d.transform.position + new Vector3(0.8f, 1f, 0.05f);
+        d.SetTarget(0f, 1000f);
+        Run(5);
+        d.Hit(hitPoint, Vector3.back * 60f);
+        RunSim(150);
+        float freeHit = d.Angle;
+        foreach (var (path, label) in new[] { (LootSetup.ChestPath, "cofre"), (LootSetup.TablePath, "mesa") })
+        {
+            var prefabGo = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            if (prefabGo == null || prefabGo.GetComponent<Rigidbody>() == null) { Fail($"el {label} no tiene física"); continue; }
+            foreach (bool byHit in new[] { false, true })
+            {
+                d.SetTarget(0f, 1000f);
+                Run(5);
+                var piece = (GameObject)PrefabUtility.InstantiatePrefab(prefabGo);
+                temp.Add(piece);
+                var start = d.transform.position + new Vector3(0.1f, 0.01f, -1.05f);
+                piece.transform.SetPositionAndRotation(start, Quaternion.Euler(0f, 90f, 0f));
+                Physics.SyncTransforms();
+                RunSim(10);   // que se asiente
+                start = piece.transform.position;
+                if (byHit) d.Hit(hitPoint, Vector3.back * 60f);
+                else d.Toggle(d.transform.position + Vector3.forward * 2f);
+                RunSim(150);
+                float moved = Vector3.Distance(piece.transform.position, start);
+                bool reached = byHit ? d.Angle > freeHit - 3f : Mathf.Abs(d.Angle - d.openAngle) < 1f;
+                if (!reached || d.Blocked) Fail($"{label} detrás: la puerta se atasca ({(byHit ? "golpe" : "F")}, ángulo {d.Angle:0}, bloqueada {d.Blocked})");
+                if (moved < 0.1f) Fail($"{label} detrás: la puerta no lo aparta ({moved:0.00} m)");
+                furniture += $"{label} {(byHit ? "golpe" : "F")} {d.Angle:0}°/{moved:0.0} m; ";
+                Object.DestroyImmediate(piece);
+                Physics.SyncTransforms();
+            }
+        }
+        Physics.simulationMode = simMode;
+        Debug.Log($"[Test] Puerta batiente: empujada a 4 m/s → {pushed:0}° en 0,5 s (se para en {rest:0}°); golpes flojo {soft:0}°, fuerte {hard:0}°, junto a la bisagra {nearHinge:0}°; muebles detrás (el golpe sin nada: {freeHit:0}°): {furniture}");
 
         foreach (var go in temp) if (go != null) Object.DestroyImmediate(go);
         return ok;

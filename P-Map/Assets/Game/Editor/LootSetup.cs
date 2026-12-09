@@ -26,7 +26,8 @@ public static class LootSetup
     public static void CreateParts(bool rebuild)
     {
         PlayerSetup.CreateSpells();
-        if (rebuild || AssetDatabase.LoadAssetAtPath<GameObject>(ChestPath) == null || AssetDatabase.LoadAssetAtPath<GameObject>(ScrollPushPath) == null)
+        var oldChest = AssetDatabase.LoadAssetAtPath<GameObject>(ChestPath);
+        if (rebuild || oldChest == null || oldChest.GetComponent<Rigidbody>() == null || AssetDatabase.LoadAssetAtPath<GameObject>(ScrollPushPath) == null)
         {
             var wood = ProjectSetup.Mat("M_ChestWood", new Color(0.4f, 0.25f, 0.13f), null);
             var iron = ProjectSetup.Mat("M_DoorIron", new Color(0.17f, 0.17f, 0.19f), null);
@@ -82,6 +83,7 @@ public static class LootSetup
             lc.lid = lid;
             lc.itemPoint = point;
             lc.pool = Pool();
+            Physical(chest, 30f);
             Save(chest, ChestPath);
 
             // ---- Mesa: tablero de 1,4 × 0,8 m a 0,8 m; pivote en el suelo.
@@ -93,6 +95,7 @@ public static class LootSetup
                     Part(tt, PrimitiveType.Cube, "Leg", new Vector3(x, 0.37f, z), new Vector3(0.07f, 0.74f, 0.07f), table, default, true);
             var lt = tableGo.AddComponent<LootTable>();
             lt.pool = Pool();
+            Physical(tableGo, 22f);
             Save(tableGo, TablePath);
             AssetDatabase.SaveAssets();
             Debug.Log("[Setup] Cofre, mesa y objetos de botín creados.");
@@ -171,6 +174,18 @@ public static class LootSetup
         mr.sharedMaterial = mat;
         mr.shadowCastingMode = ShadowCastingMode.On;
         return go;
+    }
+
+    /// <summary>Mueble con física: se empuja andando, lo apartan las puertas y las explosiones, se puede agarrar (pesado).</summary>
+    static void Physical(GameObject go, float mass)
+    {
+        var rb = go.AddComponent<Rigidbody>();
+        rb.mass = mass;
+        rb.linearDamping = 0.2f;
+        rb.angularDamping = 0.5f;
+        rb.interpolation = RigidbodyInterpolation.Interpolate;
+        rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+        go.AddComponent<Grabbable>();
     }
 
     static void Save(GameObject go, string path)

@@ -5,7 +5,9 @@ using UnityEngine;
 /// <summary>
 /// Cofre del mapa. Al colocarse (semilla) decide si lleva algo: 'itemChance' de que salga un objeto de 'pool'.
 /// Con F se abre la tapa y, si lleva algo, aparece dentro (se coge con F). Abierto ya no se cierra.
+/// Tiene física (Rigidbody + Grabbable): se empuja, lo apartan las puertas y las explosiones; abierto se puede agarrar.
 /// Online: lo que lleva sale de la semilla (igual en todos); abrirlo pasa por <see cref="OpenRequest"/> (lo decide el host).
+/// La posición la simula el host, como cualquier objeto físico.
 /// </summary>
 public class LootChest : MonoBehaviour, IInteractable, IPlacedProp
 {
@@ -47,7 +49,8 @@ public class LootChest : MonoBehaviour, IInteractable, IPlacedProp
         if (Content != null)
         {
             var p = itemPoint != null ? itemPoint : transform;
-            Item = Instantiate(Content, p.position, p.rotation * Quaternion.Euler(0f, 30f, 0f), transform);
+            // No cuelga del cofre: el cofre tiene física y un Rigidbody dentro de otro se lleva mal. Cuelga del módulo.
+            Item = Instantiate(Content, p.position, p.rotation * Quaternion.Euler(0f, 30f, 0f), transform.parent);
             Item.name = Content.name;
         }
         Opened?.Invoke(this, Item);

@@ -238,10 +238,12 @@ public class SwingDoorContact : MonoBehaviour
         if (door == null || rb == null || rb.isKinematic || c.contactCount == 0) return;
         var p = c.GetContact(0).point;
         Vector3 n = door.hinge.forward;
-        float hitSpeed = Mathf.Abs(Vector3.Dot(c.relativeVelocity, n));
+        float side = Mathf.Sign(Vector3.Dot(rb.worldCenterOfMass - p, n));
+        // Solo lo que viene contra la hoja por sí mismo (lanzado, rodando). Si es la puerta la que llega a algo quieto
+        // (un cofre detrás), no rebota: lo empuja y sigue (nunca se queda atrancada).
+        float hitSpeed = Vector3.Dot(rb.linearVelocity, -side * n);
         if (hitSpeed < 0.5f) return;
         // Empuja la hoja hacia el lado contrario al del objeto, con su cantidad de movimiento (algo de rebote).
-        float side = Mathf.Sign(Vector3.Dot(rb.worldCenterOfMass - p, n));
         door.Hit(p, -side * n * rb.mass * hitSpeed * 1.3f);
     }
 }

@@ -21,8 +21,9 @@ public static class FireSystem
     /// </summary>
     /// <param name="sourceArea">Radio del fuego que contagia (si es un trozo de reguero, por ejemplo). Negativo = el de 'source'.</param>
     /// <param name="fromSpill">Reguero desde el que se contagia (dentro de él no se mira la línea de visión).</param>
+    /// <param name="fromVine">Enredadera desde la que se contagia (ella misma avanza sola, no se expone).</param>
     public static int Expose(Vector3 firePos, float radius, float dt, IList<Flammable> targets, Flammable source = null, bool lineOfSight = true,
-                             float sourceArea = -1f, OilSpill fromSpill = null)
+                             float sourceArea = -1f, OilSpill fromSpill = null, Vine fromVine = null)
     {
         int lit = 0;
         float ra = sourceArea >= 0f ? sourceArea : source != null ? source.catchRadius : 0f;
@@ -33,6 +34,14 @@ public static class FireSystem
                 if (s >= OilSpill.All.Count) continue;
                 var sp = OilSpill.All[s];
                 if (sp != null) lit += sp.Expose(firePos, ra, radius, dt, fromSpill, source, lineOfSight);
+            }
+        // Las enredaderas tampoco (son muchos nudos).
+        if (ReferenceEquals(targets, Flammable.All))
+            for (int s = Vine.All.Count - 1; s >= 0; s--)
+            {
+                if (s >= Vine.All.Count) continue;
+                var v = Vine.All[s];
+                if (v != null && v != fromVine) lit += v.Expose(firePos, ra, radius, dt, source, lineOfSight);
             }
         for (int i = targets.Count - 1; i >= 0; i--)
         {
@@ -57,6 +66,12 @@ public static class FireSystem
             {
                 if (s >= OilSpill.All.Count) continue;
                 if (OilSpill.All[s] != null) lit += OilSpill.All[s].Burst(center, radius);
+            }
+        if (ReferenceEquals(targets, Flammable.All))
+            for (int s = Vine.All.Count - 1; s >= 0; s--)
+            {
+                if (s >= Vine.All.Count) continue;
+                if (Vine.All[s] != null) lit += Vine.All[s].Burst(center, radius);
             }
         for (int i = targets.Count - 1; i >= 0; i--)
         {

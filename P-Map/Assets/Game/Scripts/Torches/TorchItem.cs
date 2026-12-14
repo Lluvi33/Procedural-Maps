@@ -6,7 +6,7 @@ using UnityEngine;
 /// El fuego lo lleva su <see cref="Flammable"/>: se vuelve a encender acercándola a otro fuego.
 /// </summary>
 [RequireComponent(typeof(Flammable), typeof(Rigidbody))]
-public class TorchItem : MonoBehaviour, IInteractable
+public class TorchItem : MonoBehaviour, IPickup
 {
     public enum State { World, Held, Stored }
 

@@ -52,8 +52,7 @@ public class DungeonMap : MonoBehaviour
     MapBuilder _b;
     bool[] _visited = new bool[0];
     readonly Dictionary<Vector3Int, int> _owner = new Dictionary<Vector3Int, int>();
-    readonly HashSet<(Vector3Int, Vector3Int)> _doorEdges = new HashSet<(Vector3Int, Vector3Int)>();
-    readonly List<(Vector3 pos, Vector3Int dir)> _doors = new List<(Vector3, Vector3Int)>();   // local del builder
+    readonly List<(Vector3 pos, Vector3Int dir, float half)> _doors = new List<(Vector3, Vector3Int, float)>();   // local del builder; half = medio ancho del hueco
     readonly Dictionary<int, Texture2D> _textures = new Dictionary<int, Texture2D>();
     readonly HashSet<int> _dirty = new HashSet<int>();
     int _minX, _maxX, _minZ, _maxZ;
@@ -83,7 +82,6 @@ public class DungeonMap : MonoBehaviour
     {
         _b = b;
         _owner.Clear();
-        _doorEdges.Clear();
         _doors.Clear();
         foreach (var t in _textures.Values) if (t != null) DestroyTex(t);
         _textures.Clear();
@@ -112,10 +110,7 @@ public class DungeonMap : MonoBehaviour
             var p = b.transform.InverseTransformPoint(con.transform.position);
             var f = b.transform.InverseTransformDirection(con.transform.forward);
             var d = new Vector3Int(Mathf.RoundToInt(f.x), 0, Mathf.RoundToInt(f.z));
-            var cell = ProcGrid.LocalToCell(p - (Vector3)d * ProcGrid.HalfCell);
-            _doorEdges.Add((cell, d));
-            _doorEdges.Add((cell + d, -d));
-            _doors.Add((p, d));
+            _doors.Add((p, d, con.HalfWidth));
         }
     }
 
@@ -198,43 +193,33 @@ public class DungeonMap : MonoBehaviour
                 }
         }
 
-        // Suelo de los módulos descubiertos (los pasillos, estrechos: centro + brazos hacia sus salidas).
+        // Suelo de los módulos descubiertos: salas y pasillos (anchos) llenan sus celdas.
         for (int m = 0; m < layout.modules.Count; m++)
         {
             if (!IsVisited(m)) continue;
             var pm = layout.modules[m];
             var shape = Builder.Shapes[pm.def];
+            float hc = ProcGrid.HalfCell;
             foreach (var c in shape.cells)
             {
                 var g = pm.cell + ProcGrid.Rotate(c, pm.rot);
                 if (g.y != floor) continue;
                 var ctr = ProcGrid.CellToLocal(g);
-                float hc = ProcGrid.HalfCell;
-                if (!shape.isCorridor) { Fill(ctr.x - hc, ctr.z - hc, ctr.x + hc, ctr.z + hc, m, false); continue; }
-                Fill(ctr.x - 1f, ctr.z - 1f, ctr.x + 1f, ctr.z + 1f, m, false);
-                foreach (var d in Dirs)
-                {
-                    bool Mine(Vector3Int q) => _owner.TryGetValue(q, out int n) && n == m;
-                    // En una escalera, también hacia donde sigue en la otra planta: los peldaños llenan la celda.
-                    bool open = Mine(g + d) || Mine(g + d + Vector3Int.up) || Mine(g + d + Vector3Int.down) || _doorEdges.Contains((g, d));
-                    if (!open) continue;
-                    if (d.x != 0) Fill(ctr.x + d.x * 1f, ctr.z - 1f, ctr.x + d.x * hc, ctr.z + 1f, m, false);
-                    else Fill(ctr.x - 1f, ctr.z + d.z * 1f, ctr.x + 1f, ctr.z + d.z * hc, m, false);
-                }
+                Fill(ctr.x - hc, ctr.z - hc, ctr.x + hc, ctr.z + hc, m, false);
             }
         }
 
-        // Huecos de puerta: 2 m de ancho, 0,5 m a cada lado. Hacia lo desconocido, un trozo abierto.
-        foreach (var (p, d) in _doors)
+        // Huecos de puerta (2 m) y uniones anchas de pasillo (4 m), 0,5 m a cada lado. Hacia lo desconocido, un trozo abierto.
+        foreach (var (p, d, half) in _doors)
         {
             if (ProcGrid.IndexY(p.y + 0.01f) != floor) continue;
-            var cell = ProcGrid.LocalToCell(p - (Vector3)d * ProcGrid.HalfCell);
-            _owner.TryGetValue(cell, out int ma);
-            _owner.TryGetValue(cell + d, out int mb);
-            if (!IsVisited(ma) && !IsVisited(mb)) continue;
             var lat = new Vector3(Mathf.Abs(d.z), 0f, Mathf.Abs(d.x));
-            var a0 = p - lat * 1f - (Vector3)d * 0.5f;
-            var a1 = p + lat * 1f + (Vector3)d * 0.5f;
+            // El centro del hueco cae en una esquina de celda: se mira un poco de lado para no quedar justo en la raya.
+            _owner.TryGetValue(ProcGrid.LocalToCell(p - (Vector3)d * ProcGrid.HalfCell + lat * 0.1f), out int ma);
+            _owner.TryGetValue(ProcGrid.LocalToCell(p + (Vector3)d * ProcGrid.HalfCell + lat * 0.1f), out int mb);
+            if (!IsVisited(ma) && !IsVisited(mb)) continue;
+            var a0 = p - lat * half - (Vector3)d * 0.5f;
+            var a1 = p + lat * half + (Vector3)d * 0.5f;
             Fill(a0.x, a0.z, a1.x, a1.z, int.MinValue, false);
             Fill(a0.x, a0.z, a1.x, a1.z, -2, true);
         }
@@ -275,7 +260,7 @@ public class DungeonMap : MonoBehaviour
 
     /// <summary>
     /// Peldaños en las escaleras descubiertas: rayas a lo ancho que se acortan hacia arriba (el lado estrecho es el que sube).
-    /// Son las celdas que un módulo ocupa a la vez en esta planta y en la de arriba o la de abajo.
+    /// El tramo son las celdas que un módulo ocupa a la vez en esta planta y en la de arriba o la de abajo.
     /// </summary>
     void PaintStairs(int floor, Color32[] px, int w, int h)
     {
@@ -300,23 +285,31 @@ public class DungeonMap : MonoBehaviour
             bool alongX = Mathf.Abs(up.x) > Mathf.Abs(up.z);
             float sign = (alongX ? up.x : up.z) < 0f ? -1f : 1f;
 
+            // Límites del tramo en esta planta (metros, local del builder).
+            Vector3 lo = Vector3.one * float.MaxValue, hi = Vector3.one * float.MinValue;
             foreach (var c in shape.cells)
             {
                 var g = pm.cell + ProcGrid.Rotate(c, pm.rot);
                 bool run = _owner.TryGetValue(g + Vector3Int.up, out int o) && o == m || _owner.TryGetValue(g + Vector3Int.down, out o) && o == m;
                 if (g.y != floor || !run) continue;
                 var ctr = ProcGrid.CellToLocal(g);
-                for (int i = 0; i < 6; i++)
-                {
-                    float t = (i + 0.5f) / 6f, along = (t - 0.5f) * ProcGrid.CellSize * sign;
-                    float half = Mathf.Lerp(0.8f, 0.25f, t) * (shape.isCorridor ? 1f : 1.8f);
-                    var mid = ctr + (alongX ? new Vector3(along, 0f, 0f) : new Vector3(0f, 0f, along));
-                    var ext = alongX ? new Vector3(0.08f, 0f, half) : new Vector3(half, 0f, 0.08f);
-                    Vector2 p0 = ToPixel(mid - ext), p1 = ToPixel(mid + ext);
-                    for (int y = Mathf.Max(0, Mathf.RoundToInt(p0.y)); y < Mathf.Min(h, Mathf.RoundToInt(p1.y)); y++)
-                        for (int x = Mathf.Max(0, Mathf.RoundToInt(p0.x)); x < Mathf.Min(w, Mathf.RoundToInt(p1.x)); x++)
-                            px[y * w + x] = wallInk;
-                }
+                lo = Vector3.Min(lo, ctr - Vector3.one * ProcGrid.HalfCell);
+                hi = Vector3.Max(hi, ctr + Vector3.one * ProcGrid.HalfCell);
+            }
+            if (lo.x > hi.x) continue;
+            float len = alongX ? hi.x - lo.x : hi.z - lo.z, wid = alongX ? hi.z - lo.z : hi.x - lo.x;
+            var mid0 = (lo + hi) * 0.5f;
+            int n = Mathf.Max(2, Mathf.RoundToInt(len / 0.6f));
+            for (int i = 0; i < n; i++)
+            {
+                float t = (i + 0.5f) / n, along = (t - 0.5f) * len * sign;
+                float half = Mathf.Lerp(0.4f, 0.12f, t) * wid;
+                var mid = new Vector3(mid0.x, 0f, mid0.z) + (alongX ? new Vector3(along, 0f, 0f) : new Vector3(0f, 0f, along));
+                var ext = alongX ? new Vector3(0.08f, 0f, half) : new Vector3(half, 0f, 0.08f);
+                Vector2 p0 = ToPixel(mid - ext), p1 = ToPixel(mid + ext);
+                for (int y = Mathf.Max(0, Mathf.RoundToInt(p0.y)); y < Mathf.Min(h, Mathf.RoundToInt(p1.y)); y++)
+                    for (int x = Mathf.Max(0, Mathf.RoundToInt(p0.x)); x < Mathf.Min(w, Mathf.RoundToInt(p1.x)); x++)
+                        px[y * w + x] = wallInk;
             }
         }
     }

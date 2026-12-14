@@ -37,7 +37,7 @@ namespace ProcGen.EditorTools
             int y0 = ProcGrid.IndexY(b.min.y + EpsY), y1 = ProcGrid.IndexY(b.max.y - EpsY);
             if (x1 < x0) x1 = x0;
             if (z1 < z0) z1 = z0;
-            // Losa fina (suelo [-0.2, 0] o techo [3.6, 3.8]): cuenta por su cara superior.
+            // Losa fina (suelo [-0.2, 0] o techo [3.6, 3.8] / [4.6, 4.8]): cuenta por su cara superior.
             if (y1 < y0) y0 = y1 = ProcGrid.IndexY(b.max.y + 0.1f);
             for (int y = y0; y <= y1; y++)
                 for (int x = x0; x <= x1; x++)
@@ -151,11 +151,11 @@ namespace ProcGen.EditorTools
             {
                 if (d.y != 0) { issues.Add(new Issue(true, $"{n}: una puerta debe mirar en horizontal.", con)); return; }
                 float along = d.x != 0 ? p.x : p.z;     // eje hacia el que mira: en el borde
-                float across = d.x != 0 ? p.z : p.x;    // eje lateral: centrado en la celda
+                float across = d.x != 0 ? p.z : p.x;    // eje lateral: centro del hueco, en una esquina de celda
                 bool posOk = ProcGrid.IsMultiple(along + ProcGrid.HalfCell, ProcGrid.CellSize)
-                             && ProcGrid.IsMultiple(across, ProcGrid.CellSize) && yOk;
+                             && ProcGrid.IsMultiple(across + ProcGrid.HalfCell, ProcGrid.CellSize) && yOk;
                 if (!posOk)
-                    issues.Add(new Issue(true, $"{n}: debe estar en el centro del borde de una celda, a nivel de suelo. Posición local {p}.", con));
+                    issues.Add(new Issue(true, $"{n}: debe estar en el centro del hueco, en el borde del módulo (esquina de celda), a nivel de suelo. Posición local {p}.", con));
             }
 
             Vector3Int owner = con.OwnerCell(root);

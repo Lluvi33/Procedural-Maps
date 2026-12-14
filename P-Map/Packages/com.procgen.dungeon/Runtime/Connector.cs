@@ -5,13 +5,13 @@ namespace ProcGen
     public enum ConnectorType
     {
         Normal,       // puerta estándar (2 m)
-        Large,        // puerta ancha, misma celda
+        Large,        // unión ancha de pasillo con pasillo (4 m, sin marco ni puerta)
         DropDown,     // agujero en el suelo (forward hacia abajo), solo bajada
         DropLanding,  // zona de caída en el techo de la sala de abajo (forward hacia arriba)
         Ladder        // conexión vertical de ida y vuelta
     }
 
-    /// <summary>Hueco de conexión. Va en el centro del borde de una celda, a nivel de suelo, forward hacia fuera.</summary>
+    /// <summary>Hueco de conexión. Va en el centro del hueco, en el borde del módulo (una esquina de celda), a nivel de suelo, forward hacia fuera.</summary>
     public class Connector : MonoBehaviour
     {
         public ConnectorType type = ConnectorType.Normal;
@@ -50,13 +50,17 @@ namespace ProcGen
             return new Vector3Int(Mathf.RoundToInt(f.x), Mathf.RoundToInt(f.y), Mathf.RoundToInt(f.z));
         }
 
-        /// <summary>Celda del módulo a la que pertenece este conector.</summary>
+        /// <summary>Celda del módulo a la que pertenece este conector: la de dentro, a la izquierda del centro del hueco.</summary>
         public Vector3Int OwnerCell(Transform moduleRoot)
         {
             Vector3 p = moduleRoot.InverseTransformPoint(transform.position);
-            Vector3 d = LocalDirection(moduleRoot);
-            return ProcGrid.LocalToCell(p - d * ProcGrid.HalfCell);
+            Vector3Int d = LocalDirection(moduleRoot);
+            Vector3 right = ProcGrid.Right(d);
+            return ProcGrid.LocalToCell(p - (Vector3)d * ProcGrid.HalfCell - right * ProcGrid.HalfCell);
         }
+
+        /// <summary>Medio ancho del hueco (m).</summary>
+        public float HalfWidth => type == ConnectorType.Large ? 2f : 1f;
 
         void OnDrawGizmos()
         {
@@ -65,7 +69,7 @@ namespace ProcGen
             Gizmos.DrawRay(transform.position, transform.forward * 1.5f);
             if (!IsVertical)
             {
-                float half = type == ConnectorType.Large ? 1.75f : 1f;
+                float half = HalfWidth;
                 Vector3 a = transform.position - transform.right * half;
                 Vector3 b = transform.position + transform.right * half;
                 Gizmos.DrawLine(a, b);

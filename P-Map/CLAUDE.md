@@ -9,12 +9,14 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
 
 ## Decisiones tomadas
 - Módulos prefabricados con conectores (un módulo 1×1 equivale a un bloque).
-- Rejilla: celdas de 4 × 4 m, 4 m de altura por piso. La celda no tiene paredes; solo mide y detecta solapes (HashSet<Vector3Int>, sin física).
-- Salas de cualquier tamaño en múltiplos de 4 m (también en L).
+- Rejilla (2026-12-14, antes 4 × 4 m y pisos de 4 m): celdas de 0,5 × 0,5 m, 5 m de altura por piso. La celda no tiene paredes; solo mide y detecta solapes (HashSet<Vector3Int>, sin física).
+- Módulos rectangulares de medidas en medios metros (5, 6, 8, 12 m...). Se dibujan desde su esquina sur-oeste; el pivote es el centro de la celda 0 (a 0,25 m de la esquina).
 - Pivote del módulo: centro de la celda origen, a nivel de suelo (Y = 0 = cara superior del suelo).
 - Paredes con grosor (20-25 cm), por dentro del borde del módulo, con BoxCollider. Cada módulo es dueño de sus paredes.
-- Puertas: hueco de 2 m de ancho centrado en el borde de una celda. El módulo trae solo el hueco; el generador pone marco/puerta en cada conexión y un tapón en los huecos sin usar.
-- Pasillos estrechos centrados en la celda. Escaleras: módulo 1×2 (o 1×3) que ocupa dos pisos. Giros solo de 90°.
+- Conectores en el centro del hueco, en el borde del módulo: siempre cae en una esquina de celda. Su celda dueña es la de dentro a la izquierda del hueco (mirando hacia fuera) y la del vecino es `ProcGrid.Partner(dueña, dir)` = dueña + dir + derecha. Así encajan huecos centrados en lados de 4 y de 5 m.
+- Puertas (conector Normal): hueco de 2 × 2,5 m. El módulo trae solo el hueco; el generador pone marco/puerta en cada conexión y un tapón (`plugPrefab`) en los huecos sin usar.
+- Uniones de pasillo con pasillo (conector Large): 4 m de ancho, abiertas hasta el techo, sin marco ni puerta; sin usar llevan `largePlugPrefab` (`PG_PlugLarge`, pared de 4 m).
+- Pasillos anchos (4 m). Escalera: módulo que ocupa dos pisos. Giros solo de 90°.
 - 2-3 pisos: escaleras (ida y vuelta) y agujeros (solo bajada; grafo dirigido + validación BFS de alcanzabilidad). Generación piso a piso.
 - Generación en tiempo de ejecución, por fases: layout (datos) → validación → poblado (PlacementSlots: spawn, salidas, loot...) → instanciado + NavMesh → inicio.
 - Determinismo obligatorio (para el online): el host envía semilla + versión; generador aleatorio propio (PCG/xorshift), nunca UnityEngine.Random; lógica con enteros; nunca iterar Dictionary/HashSet para decidir; ids de módulo estables. Objetos dinámicos (loot, puertas, enemigos) los crea el host por red.
@@ -44,6 +46,8 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
     - enemigos = slots Enemy a ≥ `minEnemyDistance` saltos (si no hay, pivote de salas lejanas).
     - Los objetos dinámicos los creará el host (online). `SlotRef.slot = -1` es el pivote del módulo.
   - `MapBuilder` (MonoBehaviour): `Generate(seed, structureOnly = false)` (con `structureOnly` no lanza `Generated`: sin antorchas, puertas ni barriles) instancia los módulos bajo el hijo `Map`, pone un marco de puerta en cada link y un tapón en cada plug (`verticalPlugPrefab` para los verticales), hornea el NavMesh (`NavMeshSurface`, colliders), calcula el plan de poblado y coloca al `player` en el spawn. Expone el evento `Generated`, `GetSpawnPoint(i)`, `SlotTransform(SlotRef)`, `ModuleIndexAt(worldPos)` y gizmos del plan.
+  - `IGeneratedOrder` (2026-12-14): `Generated` avisa en orden fijo, no en el de los componentes de la escena (si no, la misma semilla podría dar cosas distintas en otra escena o equipo): `TorchPlacer` 10, `TorchOnlyLighting` 20, `DoorPlacer` 30, `HangingCagePlacer` 40, `VinePlacer` 50, `PropPlacer` 60; los demás después. Regla: el que va después se aparta de lo ya puesto, nunca al revés. Un colocador nuevo que mire a otros debe implementarlo.
+  - Flujos de semilla (`Mix(seed, n + attempt)`): 1000 poblado, 2000 antorchas, 3000 sueltas, 4000 braseros, 5000 puertas, 6000 + 97·entrada objetos, 7000-7200 suelo para líquidos, 8000 suelos frágiles, 8600 jaulas colgadas, 8700 enredaderas, 8800 + i forma de cada enredadera, 9000+ contenido de cada objeto.
   - `MapBuilder.Built` (2026-12-14): con salas, marcos y tapones montados, antes del NavMesh y de `Generated` (lo usan los suelos frágiles: para todo lo demás son suelo).
   - `MapCulling` (en el GameObject del MapBuilder): cada 0,15 s calcula la distancia recorriendo puertas (Dijkstra) desde la cámara y apaga renderers y luces de los módulos a más de `viewDistance` (32 m). Los colliders y el NavMesh no se tocan. Pone niebla lineal oscura que termina en esa distancia y la cámara en color sólido. Recoge los renderers de cada módulo un frame después de `Generated`, así incluye antorchas y puertas.
   - `SlotType.Torch` añadido (siempre al final del enum).
@@ -56,7 +60,7 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
   - Menú Tools → ProcGen → Validar todos los módulos: revisa también cada ModuleSet (inicial con Spawn, puerta y tapón).
   - Desde línea de comandos: `-batchmode -nographics -quit -executeMethod ProcGen.EditorTools.ModuleTools.ValidateAll`.
   - El generador avisa si el módulo inicial no tiene conectores o se sale de los pisos.
-  - Bake: las losas finas (suelo de -0,2 a 0 y techo de 3,6 a 3,8) cuentan para el piso según su cara superior. El techo debe terminar como mucho en ~3,85.
+  - Bake: las losas finas (suelo de -0,2 a 0 y techo de 3,6 a 3,8 o de 4,6 a 4,8) cuentan para el piso según su cara superior. El techo debe terminar como mucho en ~4,85. Los módulos de `DungeonModulesSetup` ponen sus celdas a mano (no usan Bake).
 
 ## Reparto del trabajo (2026-12-04)
 - **Usuario (este proyecto):** la mazmorra y todo lo que pasa en ella: el mapa y sus elementos, cómo funciona, y que esté viva e interactiva (fuego, aceite, braseros que caen, puertas, trampas, barriles, luz, mapa del juego).
@@ -70,57 +74,29 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
   - Poderes de Jordi que afectan al mundo usan la API del mapa: `FireSystem.Burst`, `Hazards.Explosion`, `DungeonMap.RevealAll`...
 
 ## Contenido del juego (`Assets/`)
-- **LOS MÓDULOS LOS HACE EL USUARIO** (desde el 2026-12-01). No crear ni modificar módulos, definiciones, ModuleSet ni sus materiales. Ya ha editado `Room_Start` (textura de piedra) y `Room_Long`.
-  - Excepción: `Corridor_Stairs` se creó porque lo pidió él (2026-12-03). Desde entonces es suyo como los demás: `StairsSetup` no lo toca si ya existe.
-- Sala con agujero (2026-12-04, petición: "créame una habitación con agujero en el suelo", con la condición inviolable de que el piso más bajo nunca tenga agujeros). `Assets/Game/Editor/HoleSetup.cs` (menú Tools → ProcGen → 5) crea, solo si no existen, `Room_Hole` y `Room_HoleLanding`. Desde entonces son del usuario, como los demás.
-  - `Room_Hole`: 2×2, agujero de 2,4 m en la celda (1,1) (conector DropDown en el centro de la celda, a ras de suelo), 4 puertas; tags Room y Hole; peso 1,0 (= probabilidad por piso, ver abajo), minDistance 4.
-  - `Room_HoleLanding`: 1×1 con puertas a los 4 lados y agujero en el techo (DropLanding a 4 m); tags Room y HoleLanding; peso 0,25.
-  - `PG_HolePlug` (losa de 2,42 × 2,42 m, `VerticalPlug`): se asigna como `verticalPlugPrefab` del set solo si está vacío. Tapa el agujero del suelo (DropDown) o del techo (DropLanding) que no se use.
-  - Regla inviolable en el generador (`LayoutGenerator.HoleIntoVoid`): un DropDown nunca puede dar por debajo del piso 0. Se comprueba en `Fits` (no se coloca) y en `Validate` (el mapa no es válido). Los mapas de un piso no tienen salas con agujero.
-  - Colocación: la sala con agujero y su sala de aterrizaje se ponen a la vez (`FindLanding`): la de abajo tiene que caber justo debajo del agujero y tener una puerta enfrentada a un hueco libre de algo ya puesto en el piso de abajo (así quien cae puede volver por ahí).
-    - Durante el crecimiento pasa poco (el piso de abajo aún no existe), así que tras crecer hay una pasada (`HolePass`, dos desde el 2026-12-14: ver salas de suelo entero): en cada piso con otro debajo, con probabilidad = peso de la sala (máx. 1), busca un hueco libre de ese piso donde quepan las dos. Con `targetRooms` se les reserva sitio (2 por piso, máx. 1/4) y lo que sobre se crece después.
-    - Los mapas de un piso no cambian (la pasada no gasta números del RNG).
-  - Debajo del agujero no se pone nada: `PropPlacer` (barriles, vasijas, cofres, mesas...) y `TorchPlacer` (braseros, antorchas sueltas) evitan la zona bajo un DropLanding.
-  - Test `HoleSetup.TestInScene`: 450 mapas de 1-3 pisos: nunca agujero en el piso 0 (tampoco forzando con peso 5 y sin límite de pisos), ninguno en mapas de un piso, todos válidos, todo agujero enlazado o tapado. En la escena: por el agujero se cae ~4 m al suelo de la sala de aterrizaje (sin objetos en medio), el borde del agujero es suelo y los tapados no dejan caer. Resultado: 61 salas con agujero en 300 mapas de varios pisos, 0 tapadas. `MultiFloorTest` comprueba también "agujero en el piso más bajo".
-  - Capturas: `map_<seed>_hole_top/below.png` (busca la primera semilla con agujero desde la de las capturas).
-- Variantes de sala con agujero (2026-12-14, petición: "3 variantes más: una casi toda agujero y otras dos que ocupen gran parte pero se pueda caminar un poco"; el usuario eligió 2×2 y las formas Mitad y Puente). `Assets/Game/Editor/HoleVariantsSetup.cs` (menú Tools → ProcGen → 7) las crea solo si no existen; desde entonces son del usuario.
-  - `Room_HoleAbyss`: casi toda agujero (6,4 × 6,4 m), repisa de 0,6 m pegada a las paredes (se pidió 0,5; 0,6 para que quepa el jugador), 4 puertas.
-  - `Room_HoleHalf`: la mitad norte es agujero (7,6 × 4 m, de pared a pared); la mitad sur (3,6 m) es suelo con las 4 puertas y 2 slots Loot.
-  - `Room_HoleBridge`: repisa de 0,6 m y pasarela de 1,5 m que cruza por el medio (z 1,25-2,75; en 2×2 las puertas no pueden estar en el centro, dan a la repisa); un agujero a cada lado.
-  - Cada una con su sala de aterrizaje 2×2 (`Room_Hole*Landing`, 6 puertas, techo abierto igual que el agujero). Tags `HoleAbyss`/`HoleAbyssLanding`, etc.; peso 1 (como Room_Hole: en `HolePass` se sortea una de las 4 salas con agujero por piso).
-  - Generador: `FindLanding` ahora mira los tags de los dos conectores verticales (`requiredTags`: cada agujero con su sala) y `Connector.alignLanding` (los dos conectores de las variantes): la de abajo va con el mismo giro, así su techo abierto queda justo debajo (mismas celdas, agujero en la celda (0,0) o (0,1)). Un DropLanding con `alignLanding` = sala que solo sale debajo de su agujero (`LandingOnly`: no se sortea al crecer; su techo no tiene tapa).
-  - `HoleArea` (Scripts/Map): rectángulo del agujero en el módulo (suelo a Y 0, techo a Y 3,6). Lo llevan las variantes y sus salas de abajo, no Room_Hole. `HoleArea.UnderCeilingHole` / `OverFloorHole`: `PropPlacer` y `TorchPlacer` no ponen nada debajo de un techo abierto ni al borde de un agujero del suelo (sin HoleArea, el radio de antes alrededor del DropLanding).
-  - Test `HoleVariantsSetup.TestInScene` y capturas `-executeMethod HoleVariantsSetup.BatchCapture -shotDir <dir>` (`<sala>_top/top_wide/below/plan.png`). Comprueba en 450 mapas de 1-3 pisos que salen, nunca en el piso más bajo, siempre con su sala de abajo y con el mismo giro (y Room_Hole no cae en una de ellas); en la escena, que por el agujero se cae a su sala, que el techo de abajo está abierto, que se pisa en repisa/pasarela/mitad, que no hay objetos encima ni debajo del agujero y que el suelo frágil las tapa enteras y se rompe. Incluye las salas de suelo entero (abajo).
-- Salas cuyo suelo se hunde entero (2026-12-14, queja: "menuda mierdecilla de agujero que se rompe... alguno más donde también se rompa el suelo entero en alguna habitación, dejando los lados de 0,5 m"). Mismo `HoleVariantsSetup` (menú 7, solo si no existen); desde entonces son del usuario.
-  - `Room_FragileLarge` 2×2 (41 m² de suelo frágil), `Room_FragileWide` 3×2 (67 m²) y `Room_FragileHall` 3×3 (109 m²), cada una con su `...Landing`. Parecen salas normales, con objetos encima. Borde que queda: 0,6 m (`Ledge`). Tags Room, FragileRoom y la suya; peso 1.
-  - `Connector.fragileFloor` (DropDown) → `ModuleLink.fragile`: siempre tapadas (no dependen de `chance`), salvo que fueran el único camino.
-  - Frecuencia: antes la sala de abajo casi nunca encontraba a qué unirse (un agujero en el 19 % de los mapas). Ahora `HolePass` hace dos pasadas por piso (suelo entero, probando las tres salas; y agujero normal, una sorteada) y `FindLanding` puede unir la sala de abajo con hasta `MaxBridge` 3 pasillos rectos o en L (`FindBridge`; solo en `HolePass`, al crecer saldrían demasiados). En la escena (2 pisos): 85 % de los mapas con sala de suelo entero y 86 % con agujero normal. Para que salgan menos, bajar el peso de sus MD_. Los mapas de un piso no cambian.
-  - Objetos encima de un suelo frágil: `HoleArea.covered` (lo pone `FragileFloor`) deja colocarlos, pero enteros dentro de la losa, para que al hundirse caigan y no estorben en el borde.
-- Suelos frágiles (2026-12-14, petición: "suelos que se rompan al haber una explosión; que aparentemente parezcan algo normal"). Scripts en `Assets/Game/Scripts/Hazards`, setup y test en `Editor/FragileFloorSetup.cs` (menú Tools → ProcGen → 6).
-  - Idea: algunos agujeros (DropDown → DropLanding) salen tapados con una losa que se ve igual que el suelo de su sala y, desde abajo, igual que el techo de la sala de aterrizaje. Una explosión cerca la rompe y deja el agujero abierto.
-  - `FragileFloor`: pivote en el centro del agujero a ras de suelo. Qué tapa: los `HoleArea` del suelo de su módulo o, si no hay (Room_Hole), mide el agujero con rayos horizontales. Copia material y UV de la cara de alrededor (triángulo de la malla del suelo/techo, UV extendidas a su plano: la rejilla sigue sin junta) y el grosor hasta el techo de abajo (0,4). Losa = una malla con 2 materiales + una BoxCollider por agujero. `Area` = m².
-    - Se rompe con `Hazards.Exploded` (evento nuevo al final de `Hazards.Explosion`) si daño × (1 − distancia/radio) ≥ `breakDamage` 30 (barril: a ≤ 3 m de la losa) y sin pared en medio. Nada más la rompe (espada, fuego, pisarla). También desde abajo.
-    - Al romperse: trozos de Voronoi (rejilla con azar, ~0,6 m, máx. ~96 (más grandes en losas grandes); un poco más pequeños que el hueco: si no, se encajaban como un arco y no caían), con Rigidbody (20 kg/m²), `Grabbable` y `FragileDebris` (no chocan con los jugadores hasta 1,2 s y hasta que no estén dentro de ninguno), despedidos desde la explosión; + 16-64 piedrecitas que desaparecen a los ~5 s. Caen en la sala de abajo (`debrisParent`). Se quedan `keepPieces` 16 trozos; los demás se deshacen a los ~7 s (si no, una sala entera dejaba la de abajo llena de escombros).
-    - `DropContents`: despierta los objetos que había encima (caen), borra el aceite (`OilSpill.Remove`) y las marcas de antorcha (`TorchMarks.Erase`) de esa zona y quita el hueco del NavMesh (`NavMeshObstacle`).
-    - Online: `FragileFloor.BreakRequest` (lo decide el host); `Id` = índice de la conexión. Los trozos son solo visuales. Eventos `Broken` y `AnyBroken`.
-    - Puesto a mano en un módulo (prefab `PG_FragileFloor`, en el centro de un agujero a ras de suelo) se monta solo al empezar la partida.
-  - `FragileFloorPlacer` (en el MapBuilder): `chance` 0,5 por agujero normal (los de suelo entero, siempre), flujo `Mix(seed, 8000 + attempt)`, una tirada por agujero. Nunca tapa el único camino (BFS dirigido desde el inicio sin ese agujero: `ReachableCount`). `Planned(layout, chance)` da lo mismo solo con datos.
-    - Va en `MapBuilder.Built`, antes del NavMesh, antorchas, puertas y objetos: la losa es suelo para todos (antes iba al final y esas salas salían siempre vacías).
-  - `MapDebugHud`: muestra "suelos frágiles sin romper/total" y F7 te lleva al borde del más grande (si el mapa no tiene ninguno grande, busca una semilla que lo tenga; si se repite, pasa al siguiente) con un barril de pólvora en medio: préndelo con la antorcha y corre al borde o a una puerta.
-  - Test `FragileFloorSetup.TestInScene` (en el batch) y capturas `-executeMethod FragileFloorSetup.BatchCapture -shotDir <dir>` (`fragile_<seed>_top_intact/top_breaking/top_broken/below_intact/below_broken/below_debris.png`). Resultado (2026-12-14): 552 agujeros en 300 mapas, 393 tapados, ninguno era el único camino; textura sin junta; no lo rompen espada, fuego, explosión floja/lejana ni tras una pared; caen todos los trozos y los objetos, y el borde sigue uniendo las puertas. Probado también en Play (sin gráficos): en el borde te salvas, en medio caes 4 m; peor fotograma al romperse ~75 ms. Las capturas (`Room_Fragile*_intact/breaking/broken...`) ya no guardan la escena.
-  - Ojo con las capturas oscuras (2026-12-14): `TorchSetup.TestMarks` pone el culling a 4 m y su niebla quedaba guardada en la escena (niebla lineal 1,4-4 m en vez de 11,2-32). Ahora restaura la niebla. El test de escena (`TestBuildInScene`) ya no espera puerta en las conexiones verticales.
-  - Ideas: polvo al romperse, sonido, que los trozos que caen hagan daño a quien esté debajo, crujidos al pisarla como pista (el usuario la quiso sin pistas).
-- Escalera `Corridor_Stairs` (creada por `Assets/Game/Editor/StairsSetup.cs`, menú Tools → ProcGen → 4, solo si no existe):
-  - Celdas (0,0,0) (0,0,1) (0,1,1) (0,1,2). Se entra por el sur abajo y se sale por el norte un piso más arriba, con conectores Normal (lleva puertas como cualquier pasillo).
+- **LOS MÓDULOS LOS HACE EL USUARIO** (desde el 2026-12-01). No crear ni modificar módulos, definiciones, ModuleSet ni sus materiales salvo que lo pida.
+  - 2026-12-14 lo pidió: rehacer la estructura ("ahora parece el laberinto del fauno en vez de una mazmorra hecha para desplazarse por ella"). Se borraron todos los módulos anteriores (también `Room_Start` con su textura de piedra y `Room_Long`, que había editado él) y se crearon los de "Módulos actuales". Los materiales no se tocaron.
+- Módulos actuales (2026-12-14, `Assets/Game/Editor/DungeonModulesSetup.cs`). Medidas exteriores ancho × largo × alto (con losas de suelo y techo; paredes de 0,2 por dentro):
+  - `Room_Small` 5×5×5, `Room_Medium` 8×8×5 (también la sala inicial: 4 spawns), `Room_Large` 12×12×5. Altura libre 4,6. Una puerta de 2 m en el centro de cada lado. Loot 1/2/4 en las esquinas. Tags Room, `forbiddenNeighborTags` Room (solo se unen a pasillos o a la escalera). Pesos 0,6 / 1 / 0,8; minDistance 2 / 2 / 4.
+  - `Corridor_Straight` 4×6×4: extremos anchos (Large) al sur y al norte, puertas laterales (Normal) en el centro de los lados largos. Tags Corridor, Straight; peso 3. Se encadenan para hacer pasillos largos.
+  - `Corridor_T` 5×5×4: tres uniones anchas (oeste, este, sur) y una puerta atrás (norte). `Corridor_L` 4×4×4: uniones anchas al sur y al este, puertas al norte y al oeste. Tags Corridor, Junction; pesos 1,2 y 1,5. Sus uniones anchas llevan `requiredTags` Straight: solo se unen a pasillos rectos, nunca a una sala ni a otra T/L.
+  - Las puertas laterales de los pasillos dan a una sala, a la escalera o a otro pasillo. Altura libre de los pasillos 3,6.
+  - `Corridor_Stairs` (abajo). Al ser pasillos, el generador quita los que no llevan a ningún sitio.
+  - Al compilar, si el set aún no tiene `MD_Room_Medium`, `DungeonModulesSetup` borra los módulos y definiciones de `Assets/ProcGen` y crea estos (una vez). Menú Tools → ProcGen → 8 para rehacerlos a mano.
+  - Pendiente de probar en Unity (se hizo sin abrir el editor, por petición del usuario): que compile, que el set se rehaga solo, el test de semillas y una partida.
+- Salas con agujero, sus variantes (Abyss/Half/Bridge), las salas de suelo entero que se hunde (Fragile*) y sus salas de aterrizaje: QUITADAS el 2026-12-14 (ver "Módulos actuales"). Se borraron `HoleSetup.cs`, `HoleVariantsSetup.cs` y `MultiFloorTest.cs` (están en el historial de git). El código de runtime se queda (`HoleArea`, `VerticalPlug`, `FragileFloor`, `FragileFloorPlacer`, `HolePass`/`FindLanding` del generador, `FragileFloorSetup`): sin módulos con DropDown no hace nada, y vale si algún día vuelven los agujeros (habría que rehacer esas salas con la rejilla de 0,5 m).
+- Escalera `Corridor_Stairs` (la crea `DungeonModulesSetup` con `StairsSetup.Build`):
+  - 3 × 12 m (2,6 libres), dibujada desde la esquina: entrada llana z 0-2,75 con techo hasta z 4,5, 25 peldaños de 20 × 25 cm de z 2,75 a 9 (sube 5 m, 38,7° como antes), salida llana arriba z 9-12. Celdas: piso 0 en z 0-9, piso 1 en z 4,5-12.
+  - Se entra por el sur abajo y se sale por el norte un piso más arriba, con conectores Normal (lleva puertas como cualquier pasillo).
   - Tags Corridor y Stairs, peso 0,6, minDistance 6, `forbiddenNeighborTags` Stairs. Materiales de los pasillos y 2 slots Torch.
-  - 20 peldaños de 20 × 25 cm solo visuales; se pisa una rampa invisible de 38,7° (`StairLength` 5). Más larga no cabe: falta altura bajo el techo de la entrada.
-  - `StairsSetup.TestInScene`: 700 mapas de 2 y 3 pisos, NavMesh hasta todas las habitaciones, subir y bajar andando y corriendo sin saltitos, y sitio para abrir una puerta en cada extremo.
+  - Se pisa una rampa invisible que pasa por el borde de los peldaños (solo visuales). Bajo el final del techo de la entrada quedan 2,2 m.
+  - `StairsSetup.TestInScene`: mapas de 2 y 3 pisos, NavMesh hasta todas las habitaciones, subir y bajar andando y corriendo sin saltitos, y sitio para abrir una puerta en cada extremo.
 - `Assets/Game/Scripts`: `FirstPersonController` (propio, con Input System: WASD, Shift, Espacio, ratón, Esc) y `MapDebugHud` (F5 mapa nuevo, F6 repetir la semilla, F1 ocultar; muestra antorchas encendidas y módulos visibles).
 - Documento de diseño del juego: "Dungeon Looter.docx" (en Descargas del usuario). Mecánicas del mapa acordadas, por orden:
   1. bases (fuego, coger/lanzar, vida y daño) + antorcha como objeto — HECHO (2026-12-02);
   2. brasero — HECHO;
   3. barril de pólvora — HECHO;
-  4. cuerda que se quema → puerta de guillotina (con manivela) — HECHA dentro del sistema de puertas — y jaula suspendida;
+  4. cuerda que se quema → puerta de guillotina (con manivela) — HECHA dentro del sistema de puertas — y jaula suspendida — HECHA (2026-12-14);
   5. placas de presión + conexiones a mecanismos.
   Prioridad del diseño: que fuego, peso, daño y física interactúen entre sí. Todo estado dinámico pasa por un `...Request` (para el online).
 - `Assets/Game/Scripts/Fire`: fuego genérico.
@@ -274,7 +250,7 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
   - Vasija que vierte (`OilJar`, 2026-12-04): lleva `Oil` (= `spillLength` 45). Inclinada ≥ `pourAngle` 55° vierte por la boca (`mouth`) a 3-14/s según lo boca abajo que esté (`Pour(dt)`, en Update).
     - Echa chorritos de ~2 con `AddOil(cantidad, boca)` al mismo derrame mientras la boca siga dentro de su rejilla; si no, otro. Al romperse derrama lo que le quede. Online: `PourRequest`.
   - `BodyPusher` (Interaction, en el jugador junto al CharacterController; lo añade `TorchSetup.SetupScene`): al chocar andando empuja lo que tiene física (`OnControllerColliderHit`), hasta 320 N, a 0,8 m de los pies, así que lo alto se vuelca. Lo agarrado no.
-  - PropPlacer: `inCorridors` (salas y pasillos; barriles, vasijas y derrames aparecen en los dos). `SlotType.OilSpill` añadido al final.
+  - PropPlacer: `inCorridors` (salas y pasillos; desde el 2026-12-14 solo vale para los derrames, ver «Colocación con sentido»). `SlotType.OilSpill` añadido al final.
   - Tests del aceite (`TestLivingDungeon` y `TestInScene`):
     - vasija rota: ≥ 300 celdas, llega a ≥ 1,2 m, su centro se desplaza hacia el punto bajo, algo cuesta arriba, borde ≥ 1,4× el de un círculo, con gotas, por el suelo;
     - forma (suelo aparte en x 1100, 3 % hacia +z): 6 vertidos alargados cuesta abajo, también algo cuesta arriba, borde irregular, con islas y gotas;
@@ -288,11 +264,31 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
     - los derrames del mapa tienen ≥ 200 celdas y son deterministas;
     - nada cierra el paso (ver «Paso libre» en Cofres y mesas).
   - Ideas siguientes: el aceite resbala (tocaría el controlador del jugador: hablarlo con Jordi), puertas y cajas de madera que arden, humo.
+- Colocación con sentido (2026-12-14, petición: "los objetos solo en las habitaciones, nunca en pasillos, arrimados a las paredes, nunca en medio; los braseros sí hacia el centro, y en un pasillo pegados a la pared"):
+  - `PropPlacer.solidsOnlyInRooms` y `solidsAgainstWalls` (los dos activados): todo lo que tiene collider sólido va solo en salas y pegado a una pared (aunque su entrada diga `inCorridors`); si no cabe, no se pone. Los derrames de aceite siguen saliendo en cualquier sitio. La separación con la pared es `wallGap` o, si es 0, la de su tamaño.
+  - `WallSpots` (Hazards): busca sitios junto a una pared con un rayo desde una celda al azar. Solo cuenta la estructura del mapa: ni objetos con Rigidbody (tampoco hojas de puerta) ni jugadores. `IsMapFire` = antorchas de pared (aun apagadas) y lo que arda en el mapa; las de los jugadores no.
+  - `TorchPlacer`: braseros de sala en la parte central (`brazierCenterShare` 0,5) y `corridorBraziers` (1) contra la pared; si no cabe en un módulo prueba en otro. Antorchas sueltas tumbadas junto a la pared.
+  - Lo alto (jaula de suelo) no tapa una antorcha de pared ni la cornamusa de una jaula colgada (`PropPlacer.CoversWall`).
+- Jaulas (2026-12-14, petición). Prefabs, materiales y escena en `Editor/CageVineSetup.cs`:
+  - De suelo: `PG_Cage` (1,4 × 1 × 1,6 m, 120 kg: no se agarra), entrada "Cage" del PropPlacer, 0-1 por sala.
+  - Colgada: `HangingCage` (`PG_HangingCage`, 1 × 0,8 × 1,5 m, 150 kg), 3 por mapa en salas que no son la inicial (`HangingCagePlacer`). Cuerda en diagonal de la polea del techo a la cornamusa de la pared (1,7 m de alto); va a la pared más cercana desde la que no roza la jaula. Se pasa por debajo (2,4 m libres) y no cuelga delante de una puerta (al caer cerraría el paso).
+  - La cuerda es un `Flammable` (prende en 0,5 s, arde 2,5 s). Al consumirse cae con física: aplasta (Crush, 90 como mucho) y empuja una vez a cada cosa, y rompe un `FragileFloor` si choca a ≥ 3 m/s. Nunca empieza ardiendo: la cornamusa queda a ≥ 1,4 m de cualquier fuego del mapa. Online: `HangingCage.DropRequest`.
+- Enredaderas (2026-12-14, petición): `Vine` (Fire), 10 por mapa en salas y pasillos (`VinePlacer`), trepando o colgando (30 %), solo en trozos de pared enteros y lejos de antorchas, braseros y cornamusas. Malla marrón sin collider.
+  - Arden por nudos: `spreadSpeed` 0,22 m/s (el aceite 1,3) y 9 s cada nudo; lo quemado queda negro y sin hojas. Contagian a lo de al lado (0,5 m) y queman (8 dps). No es un `Flammable`: `FireSystem.Expose` / `Burst` la exponen aparte, como al aceite. Online: `Vine.IgniteRequest`.
+- `CageVineSetup` es `[InitializeOnLoad]`: al compilar crea lo que falte y añade los colocadores a la escena abierta una vez ("[Setup] Jaulas y enredaderas añadidas..."). Si luego se quita la entrada "Cage" o uno de los dos colocadores, no vuelve solo.
+- Pendiente de probar en Unity (2026-12-14, hecho sin abrir el editor por petición del usuario; solo se ha comprobado que compila): colocación, jaulas, enredaderas y la F de los cofres. Jaulas y enredaderas aún no tienen test propio.
+- A MEDIAS (2026-12-14, el usuario dijo "sí, créalas" y tuvo que irse): salas cuyo suelo se hunde, con los módulos nuevos.
+  - Hecho: solo `LayoutGenerator` (`FindBridge` admite pasillos con más de 2 huecos, con memoria de lo ya descartado; el par sala de arriba / de abajo con `alignLanding` se salta los vecinos prohibidos). Sin salas con agujero no cambia nada. Falta medirlo con muchas semillas.
+  - Falta en `DungeonModulesSetup`: `Room_FragileMedium` (8 m, zona de 4 × 4 m en el centro) y `Room_FragileLarge` (12 m, 7 × 7 m), cada una con su `...Landing` del mismo tamaño y techo abierto (HoleArea, DropDown con `fragileFloor` / DropLanding, `alignLanding`, tags propios; conector vertical en el centro de una celda). Añadirlas solas si el set ya está rehecho y no existe `MD_Room_FragileMedium`, sin borrar lo demás.
+  - Falta: `WalkCheck` debe contar la zona frágil como no pisable (al hundirse, los muebles no pueden cerrar el borde); `HangingCagePlacer` debe colgar una jaula encima, entera dentro de la zona y sin brasero debajo, en parte de esas salas, y probar varias paredes para la cuerda; F7 (`MapDebugHud.NextFragile`) exige > 20 m² y la de 8 m tiene 16.
 - `IHoldInteractable` (en Interactor.cs): interacción manteniendo F (manivelas).
 - `Assets/Game/Scripts/Interaction`:
-  - `IInteractable` + `Interactor` (en CameraPivot): E usa lo que miras a ≤ 2,5 m; dibuja punto de mira y "[E] ...".
+  - Una pulsación de F hace una sola cosa (2026-12-14, queja: "me ha costado mucho coger un pergamino o un objeto en un cofre... se lía"; antes la misma F abría o cogía y además agarraba el cofre): toque = usar, abrir o coger; mantener 0,2 s (`PhysicsGrabber.holdToGrab`) = agarrar. `Interactor.PressUsed`: si esa pulsación ya ha servido, no se agarra nada hasta soltarla.
+  - `IInteractable` + `Interactor` (en CameraPivot): F usa lo que miras a ≤ 2,5 m; dibuja punto de mira y "[F] ...".
+    - `IPickup` (botín, pergaminos, antorchas sueltas): ayuda de puntería de 15 cm (`pickupAssist`), con prioridad sobre el mueble o el suelo en el que está, si está a la vista.
+    - `IInteractHint`: aviso cuando algo no se puede usar ("Ya conoces: Empujón", "Cofre vacío").
   - `Grabbable` (necesita Rigidbody) + `PhysicsGrabber` (en CameraPivot): agarre físico estilo R.E.P.O.
-    - Mantén F para sujetar; rueda para acercar o alejar; clic izquierdo lanza; soltar la F lo deja caer.
+    - Mantén F (0,2 s) para sujetar; rueda para acercar o alejar; clic izquierdo lanza; soltar la F lo deja caer.
     - Si lo que miras se usa con F (antorcha suelta, manivela...), la F es para eso y no se agarra.
     - Lo pesado va más lento (`comfortableMass` 5 kg, `maxMass` 60 kg). Se suelta si se atasca a más de 1,6 m del punto de agarre.
     - Un `Grabbable` que choca a más de 6 m/s daña la `Health` de lo que golpea y lo empuja; no daña durante 0,4 s a quien lo lanzó.
@@ -336,8 +332,8 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
     - Si no, busca paredes con rayos desde el centro de cada celda hacia los bordes sin vecino ni puerta, a `mountHeight` 1,6 m.
     - Cantidad: salas `torchesPerRoomCell` 0,5 (mín. 1, máx. 4); pasillos con un 30 % de probabilidad.
     - Las de la sala inicial empiezan encendidas.
-    - Braseros (`brazierPrefab`, `braziers` = 2): como mucho uno por sala, nunca en la inicial, en un slot `Brazier` si la sala lo tiene o en el centro de una celda. Flujo `Mix(seed, 4000 + attempt)`.
-    - Antorchas sueltas (`looseTorchPrefab`, `looseTorches` = 4 + 1 en la sala inicial): tumbadas y apagadas en salas al azar, con flujo `Mix(seed, 3000 + attempt)` para no cambiar las de pared.
+    - Braseros (`brazierPrefab`, `braziers` = 2): como mucho uno por sala, nunca en la inicial, en un slot `Brazier` si la sala lo tiene o hacia el centro de la sala. Flujo `Mix(seed, 4000 + attempt)`. Más 1 en un pasillo (ver «Colocación con sentido»).
+    - Antorchas sueltas (`looseTorchPrefab`, `looseTorches` = 4 + 1 en la sala inicial): tumbadas junto a una pared y apagadas, en salas al azar, con flujo `Mix(seed, 3000 + attempt)` para no cambiar las de pared.
       - Evita caer encima de algo del mapa; puede salir alguna menos.
       - Online: son objetos dinámicos, los crearía el host.
     - Al recolocar borra también sueltas y braseros, salvo las que lleva un jugador, y las antorchas tiradas fuera del mapa que ya no son de nadie.
@@ -364,24 +360,24 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
     - 1: preparar;
     - 2: test de 300 semillas (determinismo, solapes, conectores, alcanzabilidad) y `RunRoomCountTest` (salen justo las habitaciones pedidas: 5, 15, 30 y 60);
     - 3: capturas en `P-Map/Screenshots`, incluidas antorchas encendidas y apagadas;
-    - 4: crear el módulo de escalera si no existe;
-    - 5: sala con agujero; 6: suelos frágiles (preparar y probar); 7: variantes de sala con agujero (si no existen).
+    - 6: suelos frágiles (preparar y probar; sin salas con agujero no hay dónde);
+    - 8: rehacer los módulos (`DungeonModulesSetup`: borra los de `Assets/ProcGen` y crea los actuales, con la escalera);
+    - 9: jaulas y enredaderas (`CageVineSetup`: rehace sus prefabs y las añade a la escena abierta).
   - Desde línea de comandos:
     - `-executeMethod ProjectSetup.BatchSetupAndTest [-rebuildParts]` (con `-nographics`). Ejecuta el test de semillas, `MultiFloorTest` (formas sintéticas de 2 pisos con escalera y agujero), el test de escena y `TorchSetup.TestInScene` (antorchas deterministas, encendido por cercanía y culling).
     - `ProjectSetup.BatchCapture -shotDir <dir> -seed <n> [-tonemap none|neutral|aces]` (sin `-nographics`; `-tonemap` prueba otro solo en esas capturas). Simula 1,5 s las partículas antes de cada foto. Incluye `fire_close` (antorcha de cerca) y `dark_base` (zona sin fuego: luz base).
-- `Assets/ProcGen/`: materiales, `Prefabs/Modules` (Room_Start 2×2 con 4 spawns, Room_Small 1×1 (rara), Room_Large 2×2, Room_Hall 3×3, Room_Wide 3×2, Room_L, Room_Long 1×3, Corridor_Straight / Corner / T / Cross / Stairs), `Prefabs/Parts` (PG_DoorFrame, PG_Plug), `Definitions` (MD_*), `MS_Greybox.asset`.
-  - Reglas actuales: las salas tienen `forbiddenNeighborTags = Room`, así que solo se unen mediante pasillos. Las salas grandes llevan minDistance 3-4.
+- `Assets/ProcGen/`: materiales, `Prefabs/Modules` (ver "Módulos actuales"), `Prefabs/Parts` (PG_DoorFrame, PG_Plug, PG_PlugLarge), `Definitions` (MD_*), `MS_Greybox.asset`.
   - Sensación de agobio (2026-12-01): se bajó el peso de la sala 1×1, se añadieron Hall y Wide y se subió la luz (ambiente 0,58; luz de sala 3,5). El FOV es de 75° vertical (≈106° horizontal) y no era la causa.
 - ProBuilder 6.0.9: todas las piezas grey-box son `ProBuilderMesh` (cajas con los vértices en el espacio del módulo y BoxCollider), así que se pueden editar con ProBuilder.
   - Textura `Textures/T_Grid1m.png` (1 tile = 1 m; líneas cada 25 cm, 50 cm y 1 m). Las UV de ProBuilder dan 1 UV = 1 m, así que la rejilla marca metros reales.
   - `M_Grid` es el material por defecto de las piezas nuevas de ProBuilder (preferencia `mesh.userMaterial`, puesta por reflexión en ProjectSetup).
   - Pendiente antes de una build: comprobar que los prefabs con ProBuilderMesh se ven en la build. Si no, exportar las mallas como assets o desactivar "Strip ProBuilder scripts".
-  - Medidas grey-box: altura libre 3,6 m, paredes de 0,2, hueco de puerta 2 × 2,5 m, pasillo de 2 m de ancho libre.
+  - Medidas grey-box: altura libre 4,6 m en salas y 3,6 en pasillos, paredes de 0,2, hueco de puerta 2 × 2,5 m, pasillos de 4 m (3,6 libres).
 - Cofres y mesas (2026-12-04, petición: "cofres repartidos por el mapa (dentro del spawn que tenemos) con un 25 % de item; mesas también con 25 %, pueden aparecer varias por habitación"). Prefabs y test en `Editor/LootSetup.cs`; los coloca `PropPlacer`.
   - `LootChest` (`PG_Chest`, 0,8 × 0,5 m, hueco con paja dentro): en cada punto de loot del plan de poblado (`atLootSlots`, ~10 por mapa) + uno en la sala inicial para probar. Girado a 90° con el módulo y de espaldas a la pared más cercana (`wallGap` 0,3 m) si cabe.
-    - Lo que lleva sale de la semilla al colocarlo (`OnPlaced`, `itemChance` 0,25). F abre la tapa (105°) y, si lleva algo, aparece encima de la paja; se coge con F. Abierto no se cierra.
+    - Lo que lleva sale de la semilla al colocarlo (`OnPlaced`, `itemChance` 0,25). F abre la tapa (105°; abierta no choca con nada) y, si lleva algo, aparece encima de la paja; otra F lo coge mirando al objeto o a cualquier parte del cofre. Abierto no se cierra.
     - Enganches: `LootChest.OpenRequest` (online: lo decide el host) y `LootChest.Opened`.
-  - Con física (2026-12-09, petición: "que todos los objetos, cofres, mesas, etc. tengan físicas; si abro una puerta y hay algo detrás que se empuje, nunca que una puerta quede atrancada"): cofre 30 kg y mesa 22 kg con Rigidbody + `Grabbable` (`LootSetup.Physical`; el setup rehace el cofre si no tiene Rigidbody). Se empujan andando, las apartan puertas y explosiones; el cofre abierto se puede agarrar (cerrado, la F lo abre). Lo de dentro o encima cuelga del módulo, no del mueble (dos Rigidbody anidados se llevan mal); la mesa borra su objeto al quitarla fuera de Play.
+  - Con física (2026-12-09, petición: "que todos los objetos, cofres, mesas, etc. tengan físicas; si abro una puerta y hay algo detrás que se empuje, nunca que una puerta quede atrancada"): cofre 30 kg y mesa 22 kg con Rigidbody + `Grabbable` (`LootSetup.Physical`; el setup rehace el cofre si no tiene Rigidbody). Se empujan andando, las apartan puertas y explosiones; el cofre abierto y vacío se puede agarrar manteniendo F (cerrado, la F lo abre). Lo de dentro o encima cuelga del módulo, no del mueble (dos Rigidbody anidados se llevan mal); la mesa borra su objeto al quitarla fuera de Play.
   - `LootTable` (`PG_Table`, 1,4 × 0,8 m, tablero a 0,8 m): entre 0 y 2 por sala (`perRoom`), + una en la sala inicial. Con `itemChance` 0,25 tiene un objeto encima en un sitio al azar del tablero.
   - `LootPool` (`Assets/Game/Loot/LP_Default.asset`, pesos): bolsa de oro 40, poción 25, gema 20, pergamino Bola de fuego 8, pergamino Empujón 7. Se crea si no existe y no se pisa. Qué objetos hay y su valor es de Jordi.
   - `LootItem` (`PG_Loot_Gold/Gem/Potion`): objeto de relleno con Rigidbody; F lo coge → `LootItem.PickedUp` (para el inventario de Jordi) y desaparece. `PickupRequest` para online. Los pergaminos (`PG_Scroll_*`) son `SpellPickup`.
@@ -407,8 +403,8 @@ Fase actual: creación de mapas + gameplay básico + primeras mecánicas. Instal
 - `Assets/Game/Scripts/Spells`:
   - `Spell` (ScriptableObject abstracto: nombre, color, `cooldown`, `Cast(SpellCaster)`) y `SpellBar` (en CameraPivot): 9 ranuras, `Add` (sin repetir, primera libre), `Select`, `Cycle` (salta las vacías), espera por ranura, ranuras dibujadas abajo con el tiempo de espera. Con algo agarrado la rueda no cambia de hechizo.
   - Hechizos de prueba en `Assets/Game/Spells` (se crean si no existen; no se pisan): `SP_Firebolt` (`FireboltSpell` + `Firebolt`: bola a 18 m/s que avanza con SphereCast; al chocar `FireSystem.Burst` 0,7 m, daño 10 de fuego y `OnFire` 3 s) y `SP_Push` (`PushSpell`: cono ±35° a 4,5 m; lanza lo ligero, apenas mueve lo pesado, abre puertas de golpe, empuja jugadores; sin daño).
-  - `SpellPickup`: hechizo tirado por el mapa; F lo mete en la barra. Aún no se coloca en el mapa (es loot).
-  - El personaje de prueba empieza con los dos (`startingSpells`).
+  - `SpellPickup`: hechizo tirado por el mapa; F lo mete en la barra. Sale en cofres y mesas (`LootPool`). Si ya lo tienes no se coge y lo avisa.
+  - El personaje de prueba empieza con los dos (`startingSpells`): para probar a coger pergaminos hay que quitarle alguno.
  (la primera en Build Settings).
   - MapBuilder (+ MapDebugHud, TorchPlacer, MapCulling, TorchOnlyLighting).
   - Player (+ Health, CameraPivot con Interactor, PhysicsGrabber y SpellBar, CameraPivot/HandTorch/Torch, CameraPivot/HandSword).
@@ -441,6 +437,6 @@ La información sobre cómo será el online está en el chat "Sistema online bas
 5. ~~Puertas y tapones automáticos.~~ Hecho: marco fijo + `DoorPlacer` (batientes y guillotinas). Falta su estado en red.
 6. ~~Varios pisos (código)~~: hecho, con sentido único, validación dirigida y `verticalPlugPrefab`. Escalera hecha y la escena de prueba con `floors` = 2 (2026-12-03). Sala con agujero y sala de aterrizaje hechas (2026-12-04).
 7. Poblado: el plan de datos está hecho. Falta crear los objetos (loot, salida, enemigos) desde el host.
-8. Gameplay básico y primeras mecánicas: hechos antorchas, fuego, coger/lanzar, vida/daño, antorcha como objeto y braseros. Siguiente: barril de pólvora, después cuerda + guillotina/jaula y placas de presión. Falta el estado en red (`Flammable.IgniteRequest`, `Health.DamageRequest`, objetos físicos simulados por el host) y ajustar valores jugando.
+8. Gameplay básico y primeras mecánicas: hechos antorchas, fuego, coger/lanzar, vida/daño, antorcha como objeto y braseros. Barril, guillotina y jaulas hechos; siguiente: placas de presión. Falta el estado en red (`Flammable.IgniteRequest`, `Health.DamageRequest`, objetos físicos simulados por el host) y ajustar valores jugando.
 9. ~~Culling + niebla.~~ Hecho (`MapCulling`).
 10. Unificar con el online del socio.

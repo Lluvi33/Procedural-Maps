@@ -333,7 +333,7 @@ namespace ProcGen
                         if (_placed[m].linkModule[c] >= 0) continue;
                         if (conns[c].type == ConnectorType.DropDown || conns[c].type == ConnectorType.DropLanding) continue;
                         var a = WorldOwner(m, c);
-                        if (a.y != y || _occupied.Contains(a + WorldDir(m, c))) continue;
+                        if (a.y != y || _occupied.Contains(ProcGrid.Partner(a, WorldDir(m, c)))) continue;
                         spots.Add((m, c));
                     }
                 }
@@ -409,7 +409,7 @@ namespace ProcGen
                 var d = WorldDir(m, c);
                 var type = _shapes[_placed[m].shape].connectors[c].type;
                 if (type == ConnectorType.DropLanding) return false;   // se crece solo hacia abajo: lo de arriba no sería alcanzable
-                if (_occupied.Contains(a + d)) return false;   // lo verá ConnectLoops
+                if (_occupied.Contains(ProcGrid.Partner(a, d))) return false;   // lo verá ConnectLoops
 
                 // Mientras quede algún piso sin habitaciones, lo que cambia de piso sale más.
                 bool seekFloor = SomeFloorEmpty();
@@ -464,7 +464,7 @@ namespace ProcGen
                     {
                         int rot = (r0 + kr) % 4;
                         if (ProcGrid.Rotate(sc.dir, rot) != -d) continue;
-                        var pos = a + d - ProcGrid.Rotate(sc.owner, rot);
+                        var pos = ProcGrid.Partner(a, d) - ProcGrid.Rotate(sc.owner, rot);
                         if (!Fits(si, pos, rot, type == ConnectorType.DropDown)) continue;
                         if (!RulesOk(m, c, si, ci)) continue;
                         // Sala con agujero: solo si debajo cabe ya su sala de aterrizaje, pegada por una puerta al resto del piso
@@ -566,7 +566,7 @@ namespace ProcGen
                     for (int c = 0; c < shape.connectors.Length; c++)
                     {
                         if (_placed[m].linkModule[c] >= 0) continue;
-                        var target = WorldOwner(m, c) + WorldDir(m, c);
+                        var target = ProcGrid.Partner(WorldOwner(m, c), WorldDir(m, c));
                         if (!_cellOwner.TryGetValue(target, out int other) || other == m) continue;
                         var oShape = _shapes[_placed[other].shape];
                         for (int oc = 0; oc < oShape.connectors.Length; oc++)
@@ -634,6 +634,7 @@ namespace ProcGen
             const int MaxBridge = 3;   // pasillos como mucho entre la sala de aterrizaje y lo ya puesto
             readonly List<BridgePart> _bridge = new List<BridgePart>();
             readonly HashSet<Vector3Int> _bridgeCells = new HashSet<Vector3Int>();   // lo que se va a colocar a la vez
+            readonly HashSet<(Vector3Int, Vector3Int, ConnectorType, string, int)> _bridgeFailed = new HashSet<(Vector3Int, Vector3Int, ConnectorType, string, int)>();
 
             static bool HasFragileFloor(ModuleShape shape)
             {
@@ -684,14 +685,16 @@ namespace ProcGen
                             int r = (r0 + kr) % 4;
                             if (ProcGrid.Rotate(shape.connectors[ci].dir, r) != -d) continue;
                             if (align && r != rot) continue;   // agujero grande: su techo abierto justo debajo
-                            var lpos = a + d - ProcGrid.Rotate(shape.connectors[ci].owner, r);
+                            var lpos = ProcGrid.Partner(a, d) - ProcGrid.Rotate(shape.connectors[ci].owner, r);
                             if (!Fits(si, lpos, r, true)) continue;
                             bool overlap = false;
                             lcells.Clear();
                             foreach (var cell in shape.cells) lcells.Add(lpos + ProcGrid.Rotate(cell, r));
                             foreach (var cell in lcells) if (holeCells.Contains(cell)) overlap = true;
                             if (overlap) continue;
-                            if (hs.def.HasAnyTag(shape.def.forbiddenNeighborTags) || shape.def.HasAnyTag(hs.def.forbiddenNeighborTags)) continue;
+                            // Vecinos prohibidos ("sala con sala, no"): es cosa de puertas. Una sala y la que tiene debajo para caer van juntas.
+                            if (!align && (hs.def.HasAnyTag(shape.def.forbiddenNeighborTags) || shape.def.HasAnyTag(hs.def.forbiddenNeighborTags))) continue;
+                            _bridgeFailed.Clear();
                             // Una puerta de la sala de abajo enfrentada a un hueco libre de algo ya puesto.
                             for (int dc = 0; dc < shape.connectors.Length; dc++)
                             {
@@ -701,17 +704,17 @@ namespace ProcGen
                                 var wd = ProcGrid.Rotate(sc.dir, r);
                                 if (pass > 0)
                                 {
-                                    if (_occupied.Contains(w + wd)) continue;
+                                    if (_occupied.Contains(ProcGrid.Partner(w, wd))) continue;
                                     _bridge.Clear();
                                     _bridgeCells.Clear();
                                     _bridgeCells.UnionWith(lcells);
                                     _bridgeCells.UnionWith(holeCells);
-                                    if (!FindBridge(shape.def, sc, w + wd, wd, pass, ref best)) continue;
+                                    if (!FindBridge(shape.def, sc, ProcGrid.Partner(w, wd), wd, pass, ref best)) continue;
                                     best.shape = si; best.pos = lpos; best.rot = r; best.conn = ci; best.holeConn = hk; best.doorConn = dc;
                                     best.bridge = true;
                                     return true;
                                 }
-                                if (!FreeConnector(shape.def, sc, w + wd, wd, ref best)) continue;
+                                if (!FreeConnector(shape.def, sc, ProcGrid.Partner(w, wd), wd, ref best)) continue;
                                 best.shape = si; best.pos = lpos; best.rot = r; best.conn = ci; best.holeConn = hk; best.doorConn = dc;
                                 return true;
                             }
@@ -722,21 +725,25 @@ namespace ProcGen
             }
 
             /// <summary>
-            /// Camino de 'depth' pasillos (rectos o en L) desde la puerta 'sc' de 'from', que da a la celda 'at' hacia 'wd', hasta un
-            /// hueco libre de algo ya puesto. Lo deja en _bridge. No puede pisar lo que se va a colocar a la vez (_bridgeCells).
+            /// Camino de 'depth' pasillos desde la puerta 'sc' de 'from', que da a la celda 'at' hacia 'wd', hasta un hueco libre de
+            /// algo ya puesto. Lo deja en _bridge. No puede pisar lo que se va a colocar a la vez (_bridgeCells).
+            /// Entra por cualquier hueco del pasillo y sale por cualquier otro (los que sobran se tapan).
             /// </summary>
             bool FindBridge(ModuleDefinition from, ShapeConnector sc, Vector3Int at, Vector3Int wd, int depth, ref Landing best)
             {
+                // Los pasillos se cruzan en muchos sitios: lo que ya se ha visto que no lleva a nada no se vuelve a mirar.
+                var key = (at, wd, sc.type, from.id, depth);
+                if (_bridgeFailed.Contains(key)) return false;
                 for (int bi = 0; bi < _shapes.Count; bi++)
                 {
                     var bs = _shapes[bi];
-                    if (!bs.isCorridor || _floorsTall[bi] != 1 || bs.connectors.Length != 2 || bs.def.weight <= 0f) continue;
+                    if (!bs.isCorridor || _floorsTall[bi] != 1 || bs.def.weight <= 0f) continue;
                     if (bs.def.maxCount >= 0 || bs.def.minDistanceSameType > 1) continue;   // pasillos con reglas propias: no se fuerzan
                     if (bs.def.HasAnyTag(from.forbiddenNeighborTags) || from.HasAnyTag(bs.def.forbiddenNeighborTags)) continue;
-                    for (int ic = 0; ic < 2; ic++)
+                    for (int ic = 0; ic < bs.connectors.Length; ic++)
                     {
-                        ShapeConnector inc = bs.connectors[ic], outc = bs.connectors[1 - ic];
-                        if (inc.dir.y != 0 || outc.dir.y != 0 || !Connector.AreCompatible(sc.type, inc.type)) continue;
+                        var inc = bs.connectors[ic];
+                        if (inc.dir.y != 0 || !Connector.AreCompatible(sc.type, inc.type)) continue;
                         if (!TagsOk(sc, bs.def) || !TagsOk(inc, from)) continue;
                         for (int r = 0; r < 4; r++)
                         {
@@ -746,26 +753,32 @@ namespace ProcGen
                             bool overlap = false;
                             foreach (var cell in bs.cells) if (_bridgeCells.Contains(pos + ProcGrid.Rotate(cell, r))) overlap = true;
                             if (overlap) continue;
-                            var od = ProcGrid.Rotate(outc.dir, r);
-                            var target = pos + ProcGrid.Rotate(outc.owner, r) + od;
-                            bool found;
-                            _bridge.Add(new BridgePart { shape = bi, pos = pos, rot = r, connIn = ic, connOut = 1 - ic });
-                            if (depth > 1)
+                            for (int oc = 0; oc < bs.connectors.Length; oc++)
                             {
-                                if (_occupied.Contains(target)) found = false;
-                                else
+                                var outc = bs.connectors[oc];
+                                if (oc == ic || outc.dir.y != 0) continue;
+                                var od = ProcGrid.Rotate(outc.dir, r);
+                                var target = ProcGrid.Partner(pos + ProcGrid.Rotate(outc.owner, r), od);
+                                bool found;
+                                _bridge.Add(new BridgePart { shape = bi, pos = pos, rot = r, connIn = ic, connOut = oc });
+                                if (depth > 1)
                                 {
-                                    foreach (var cell in bs.cells) _bridgeCells.Add(pos + ProcGrid.Rotate(cell, r));
-                                    found = FindBridge(bs.def, outc, target, od, depth - 1, ref best);
-                                    foreach (var cell in bs.cells) _bridgeCells.Remove(pos + ProcGrid.Rotate(cell, r));
+                                    if (_occupied.Contains(target)) found = false;
+                                    else
+                                    {
+                                        foreach (var cell in bs.cells) _bridgeCells.Add(pos + ProcGrid.Rotate(cell, r));
+                                        found = FindBridge(bs.def, outc, target, od, depth - 1, ref best);
+                                        foreach (var cell in bs.cells) _bridgeCells.Remove(pos + ProcGrid.Rotate(cell, r));
+                                    }
                                 }
+                                else found = FreeConnector(bs.def, outc, target, od, ref best);
+                                if (found) return true;
+                                _bridge.RemoveAt(_bridge.Count - 1);
                             }
-                            else found = FreeConnector(bs.def, outc, target, od, ref best);
-                            if (found) return true;
-                            _bridge.RemoveAt(_bridge.Count - 1);
                         }
                     }
                 }
+                _bridgeFailed.Add(key);
                 return false;
             }
 
@@ -810,7 +823,7 @@ namespace ProcGen
                 foreach (var c in shape.connectors)
                 {
                     if (c.type != ConnectorType.DropDown) continue;
-                    var target = pos + ProcGrid.Rotate(c.owner, rot) + ProcGrid.Rotate(c.dir, rot);
+                    var target = ProcGrid.Partner(pos + ProcGrid.Rotate(c.owner, rot), ProcGrid.Rotate(c.dir, rot));
                     if (target.y < 0) return true;
                 }
                 return false;

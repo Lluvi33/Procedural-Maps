@@ -7,13 +7,18 @@ using UnityEngine;
 /// Pone objetos del mapa al generarse (también con el botón Generar fuera de Play): barriles de pólvora,
 /// vasijas de aceite, cofres, mesas... Determinista: cada tipo usa su propio flujo de la semilla.
 /// En slots del tipo indicado si la sala los tiene; si no, en el suelo libre de una sala al azar (no en la inicial).
+/// Con sentido (2026-12-14, petición del usuario): lo que estorba al paso (barriles, vasijas, cofres, mesas, jaulas) solo sale
+/// en salas y siempre arrimado a una pared, nunca en medio. Los derrames de aceite no estorban: van donde sea.
 /// Modos: `count` repartidos al azar, `perRoom` (entre x e y en cada sala) o `atLootSlots` (en los puntos de loot del plan de poblado).
 /// Online: son objetos dinámicos → los crearía el host.
 /// </summary>
 [ExecuteAlways]
 [RequireComponent(typeof(MapBuilder))]
-public class PropPlacer : MonoBehaviour
+public class PropPlacer : MonoBehaviour, IGeneratedOrder
 {
+    /// <summary>El último de los que colocan: ve antorchas, braseros, puertas y jaulas colgadas.</summary>
+    public int GeneratedOrder => 60;
+
     [Serializable]
     public class Entry
     {
@@ -44,6 +49,10 @@ public class PropPlacer : MonoBehaviour
 
     public List<Entry> entries = new List<Entry>();
     public string roomTag = "Room";
+    [Tooltip("Lo que estorba al paso (tiene collider sólido) solo en salas, nunca en pasillos, aunque su entrada diga inCorridors.")]
+    public bool solidsOnlyInRooms = true;
+    [Tooltip("Lo que estorba va siempre arrimado a una pared, de espaldas a ella. Si no cabe junto a ninguna, no se pone.")]
+    public bool solidsAgainstWalls = true;
 
     /// <summary>Todo lo colocado, por nombre de entrada.</summary>
     public Dictionary<string, List<GameObject>> Placed { get; } = new Dictionary<string, List<GameObject>>();
@@ -161,13 +170,14 @@ public class PropPlacer : MonoBehaviour
             Placed[entry.name] = list;
             if (entry.prefab == null) continue;
             var rng = new PcgRandom(PcgRandom.Mix(layout.seed, 6000 + 97 * e + layout.attempt));
-            var where = entry.inCorridors ? anywhere : rooms;
+            var where = entry.inCorridors && !(solidsOnlyInRooms && Blocks(entry.prefab)) ? anywhere : rooms;
             if (entry.oneInStartRoom) Spawn(b, entry, 0, rng, b.GetSpawnPoint().position, list, layout.seed, e);
             if (entry.atLootSlots)
             {
                 if (b.CurrentPopulation != null)
                     foreach (var r in b.CurrentPopulation.loot)
-                        Spawn(b, entry, r.module, rng, null, list, layout.seed, e, r.slot >= 0 ? b.SlotTransform(r) : null);
+                        if (where == anywhere || r.module == 0 || rooms.Contains(r.module))   // un slot de loot en un pasillo, no
+                            Spawn(b, entry, r.module, rng, null, list, layout.seed, e, r.slot >= 0 ? b.SlotTransform(r) : null);
             }
             else if (entry.perRoom.y > 0)
             {
@@ -204,7 +214,18 @@ public class PropPlacer : MonoBehaviour
             found = Fits(entry, inst, Zones(b, module), ref pos, ref rot, b.MapRoot);
         }
         var shape = b.Shapes[b.CurrentLayout.modules[module].def];
-        for (int attempt = 0; attempt < 6 && !found; attempt++)
+        bool wallOnly = MustTouchWall(entry);
+        for (int attempt = 0; wallOnly && attempt < 16 && !found; attempt++)
+        {
+            // Junto a una pared al azar del módulo.
+            if (!WallSpots.Find(inst, shape, rng, WallGap(entry), out var wp, out var wr, out _)) continue;
+            int yaw = rng.Range(360);
+            rot = entry.snapRotation || entry.wallGap > 0f || entry.clearBox.x > 0f ? wr : Quaternion.Euler(0f, yaw, 0f);
+            if (avoid.HasValue && (wp - avoid.Value).sqrMagnitude < 2.5f * 2.5f) continue;   // no encima del spawn
+            pos = wp;
+            found = Fits(entry, inst, Zones(b, module), ref pos, ref rot, b.MapRoot);
+        }
+        for (int attempt = 0; !wallOnly && attempt < 6 && !found; attempt++)
         {
             var cell = shape.cells[rng.Range(shape.cells.Length)];
             var offset = new Vector3(rng.Range(-110, 111) / 100f, 0f, rng.Range(-110, 111) / 100f);
@@ -246,7 +267,10 @@ public class PropPlacer : MonoBehaviour
     readonly HashSet<Transform> _props = new HashSet<Transform>();
     static readonly RaycastHit[] RayHits = new RaycastHit[16];
 
-    /// <summary>Primer suelo del módulo bajo 'from' (no cuenta lo ya colocado: no se apila encima de una vasija o una mesa).</summary>
+    /// <summary>
+    /// Primer suelo del módulo bajo 'from'. No cuenta lo ya colocado (no se apila encima de una vasija o una mesa) ni lo que no es
+    /// del mapa (un jugador de pie ahí: en cada equipo está en otro sitio).
+    /// </summary>
     bool FloorBelow(Vector3 from, float dist, Transform module, out RaycastHit floor)
     {
         floor = default;
@@ -255,7 +279,7 @@ public class PropPlacer : MonoBehaviour
         for (int i = 0; i < n; i++)
         {
             var h = RayHits[i];
-            if (h.distance >= best || IsProp(h.collider.transform)) continue;
+            if (h.distance >= best || IsProp(h.collider.transform) || !h.collider.transform.IsChildOf(module.parent)) continue;
             best = h.distance;
             floor = h;
         }
@@ -268,37 +292,60 @@ public class PropPlacer : MonoBehaviour
         return false;
     }
 
+    /// <summary>Tiene que ir pegado a una pared: estorba y está activado <see cref="solidsAgainstWalls"/>.</summary>
+    bool MustTouchWall(Entry entry) => solidsAgainstWalls && entry.prefab != null && Blocks(entry.prefab);
+
+    /// <summary>Distancia del pivote a la pared: la de la entrada o, si es 0 y va pegado, la de su tamaño.</summary>
+    float WallGap(Entry entry)
+    {
+        if (entry.wallGap > 0f) return entry.wallGap;
+        if (!MustTouchWall(entry)) return 0f;
+        return entry.clearBox.x > 0f ? entry.clearBox.z + 0.06f : entry.clearRadius + 0.02f;
+    }
+
     /// <summary>
-    /// ¿Cabe aquí? Sitio libre en 'clearRadius' y, si va contra la pared (wallGap), se arrima de espaldas a la más cercana
-    /// (en los ejes del módulo) y se comprueba que siga libre por delante.
+    /// ¿Cabe aquí? Sitio libre en 'clearRadius' y, si va contra la pared, se arrima de espaldas a la más cercana
+    /// (en los ejes del módulo, a ≤ 1,5 m) y se comprueba que siga libre por delante. Si tiene que ir pegado y no puede, no cabe.
     /// </summary>
     bool Fits(Entry entry, Module inst, List<WalkCheck.DoorZone> zones, ref Vector3 pos, ref Quaternion rot, Transform mapRoot)
     {
         bool blocks = entry.prefab != null && Blocks(entry.prefab);
+        bool must = MustTouchWall(entry);
+        float gap = WallGap(entry);
         if (Blocked(entry, pos, rot, mapRoot) || !Supported(entry, inst, pos, rot) || UnderHole(entry, inst, pos)) return false;
         if (blocks && WalkCheck.NearDoor(zones, pos, Footprint(entry))) return false;   // ni en el paso ni donde barre una puerta
-        if (entry.wallGap <= 0f) return true;
+        if (gap <= 0f) return !CoversWall(entry, inst, pos);
         Vector3 from = pos + Vector3.up * 0.3f;
         float best = 1.5f;
         Vector3 wallDir = Vector3.zero;
         for (int k = 0; k < 4; k++)
         {
             Vector3 d = inst.transform.rotation * (Quaternion.Euler(0f, k * 90f, 0f) * Vector3.forward);
-            if (!Physics.Raycast(from, d, out var hit, best, ~0, QueryTriggerInteraction.Ignore)) continue;
-            var rb = hit.collider.attachedRigidbody;
-            if (rb != null && !rb.isKinematic) continue;
-            if (mapRoot != null && !hit.collider.transform.IsChildOf(mapRoot)) continue;
+            if (!WallSpots.Wall(from, d, best, inst.transform, out var hit) || Vector3.Dot(hit.normal, -d) < 0.9f) continue;
             best = hit.distance;
             wallDir = d;
         }
-        if (wallDir == Vector3.zero) return true;   // sin pared cerca: se queda donde está
-        var p = pos + wallDir * (best - entry.wallGap);
+        if (wallDir == Vector3.zero) return !must;   // sin pared cerca: se queda donde está (si puede)
+        var p = pos + wallDir * (best - gap);
         var r = Quaternion.LookRotation(-wallDir, Vector3.up);   // de espaldas a la pared: +Z hacia la sala
-        if (Blocked(entry, p, r, mapRoot) || !Supported(entry, inst, p, r) || UnderHole(entry, inst, p)
-            || (blocks && WalkCheck.NearDoor(zones, p, Footprint(entry)))) return true;   // no cabe pegado: se queda donde estaba
+        // Lo redondo (barriles, vasijas) conserva su giro; los muebles miran a la sala.
+        var rr = entry.snapRotation || entry.wallGap > 0f || entry.clearBox.x > 0f ? r : rot;
+        if (Blocked(entry, p, rr, mapRoot) || !Supported(entry, inst, p, rr) || UnderHole(entry, inst, p)
+            || (blocks && WalkCheck.NearDoor(zones, p, Footprint(entry))) || CoversWall(entry, inst, p)) return !must;   // no cabe pegado: se queda donde estaba (si puede)
         pos = p;
-        rot = r;
+        rot = rr;
         return true;
+    }
+
+    /// <summary>Lo alto (la jaula de suelo) no va delante de una antorcha de pared ni de donde se ata la cuerda de una jaula colgada.</summary>
+    static bool CoversWall(Entry entry, Module inst, Vector3 pos)
+    {
+        if (entry.clearBox.y * 2f < 1.2f) return false;
+        float r = Footprint(entry) + 0.2f;
+        bool Near(Vector3 p) { p -= pos; p.y = 0f; return p.sqrMagnitude < r * r; }
+        foreach (var t in inst.GetComponentsInChildren<WallTorch>()) if (Near(t.transform.position)) return true;
+        foreach (var c in inst.GetComponentsInChildren<HangingCage>()) if (c.cleat != null && Near(c.cleat.position)) return true;
+        return false;
     }
 
     static readonly Collider[] Hits = new Collider[32];

@@ -725,9 +725,10 @@ public static class TorchSetup
             if (placer.LooseTorches.Count != pos.Count || placer.LooseTorches.Where((t, i) => (t.transform.position - pos[i]).sqrMagnitude > 1e-6f).Any())
                 Fail("las sueltas no son deterministas");
             Physics.SyncTransforms();
-            if (placer.brazierPrefab != null && placer.braziers > 0)
+            int maxBraziers = placer.braziers + placer.corridorBraziers;
+            if (placer.brazierPrefab != null && maxBraziers > 0)
             {
-                if (placer.Braziers.Count == 0 || placer.Braziers.Count > placer.braziers) Fail($"braseros {placer.Braziers.Count}, esperados hasta {placer.braziers}");
+                if (placer.Braziers.Count == 0 || placer.Braziers.Count > maxBraziers) Fail($"braseros {placer.Braziers.Count}, esperados hasta {maxBraziers}");
                 if (placer.Braziers.Any(x => !x.IsBurning)) Fail("algún brasero empieza apagado");
                 var bpos = placer.Braziers.Select(x => x.transform.position).ToList();
                 placer.Place(builder);

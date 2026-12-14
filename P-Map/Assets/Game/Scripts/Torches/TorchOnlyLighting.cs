@@ -12,8 +12,11 @@ using UnityEngine.Rendering.Universal;
 /// Fuera de Play no hace nada, para poder editar con luz.
 /// </summary>
 [RequireComponent(typeof(MapBuilder))]
-public class TorchOnlyLighting : MonoBehaviour
+public class TorchOnlyLighting : MonoBehaviour, IGeneratedOrder
 {
+    /// <summary>Tras las antorchas y antes de lo demás: solo quita las luces que traen los módulos.</summary>
+    public int GeneratedOrder => 20;
+
     public bool removeModuleLights = true;
     public bool disableOtherSceneLights = true;
     [Tooltip("Luz base donde no llega ningún fuego: 0 = negro total, 0,05 = 5 %.")]

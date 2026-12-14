@@ -7,7 +7,7 @@ using UnityEngine;
 /// Por defecto solo lo avisa en la consola y desaparece.
 /// Online: el cliente pide cogerlo y el host decide quién se lo lleva.
 /// </summary>
-public class LootItem : MonoBehaviour, IInteractable
+public class LootItem : MonoBehaviour, IPickup
 {
     /// <summary>Qué pasa al pedir cogerlo. Por defecto: se coge en local.</summary>
     public static Func<LootItem, Interactor, bool> PickupRequest = (item, who) => { item.Take(who); return true; };

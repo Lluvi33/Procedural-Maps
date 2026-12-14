@@ -18,9 +18,20 @@ namespace ProcGen
             if (cells == null) return;
             Gizmos.matrix = transform.localToWorldMatrix;
             Gizmos.color = new Color(1f, 0.9f, 0.2f, 0.6f);
-            var size = new Vector3(ProcGrid.CellSize, ProcGrid.FloorHeight, ProcGrid.CellSize);
+            // Una caja por piso con los límites de sus celdas (con celdas de 0,5 m, una por celda sería ilegible).
+            var min = new Dictionary<int, Vector3Int>();
+            var max = new Dictionary<int, Vector3Int>();
             foreach (var c in cells)
-                Gizmos.DrawWireCube(ProcGrid.CellToLocal(c) + Vector3.up * ProcGrid.FloorHeight * 0.5f, size);
+            {
+                min[c.y] = min.TryGetValue(c.y, out var a) ? Vector3Int.Min(a, c) : c;
+                max[c.y] = max.TryGetValue(c.y, out var b) ? Vector3Int.Max(b, c) : c;
+            }
+            foreach (var kv in min)
+            {
+                Vector3 lo = ProcGrid.CellToLocal(kv.Value), hi = ProcGrid.CellToLocal(max[kv.Key]);
+                var size = new Vector3(hi.x - lo.x + ProcGrid.CellSize, ProcGrid.FloorHeight, hi.z - lo.z + ProcGrid.CellSize);
+                Gizmos.DrawWireCube((lo + hi) * 0.5f + Vector3.up * ProcGrid.FloorHeight * 0.5f, size);
+            }
             Gizmos.matrix = Matrix4x4.identity;
         }
     }

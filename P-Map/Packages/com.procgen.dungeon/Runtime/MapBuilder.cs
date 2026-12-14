@@ -1,11 +1,23 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Unity.AI.Navigation;
 using UnityEngine;
 using UnityEngine.AI;
 
 namespace ProcGen
 {
+    /// <summary>
+    /// Para los que colocan cosas en <see cref="MapBuilder.Generated"/> y se miran unos a otros (antorchas, puertas, jaulas,
+    /// enredaderas, objetos): se les avisa de menor a mayor, estén como estén ordenados los componentes en la escena.
+    /// Sin esto, la misma semilla podría dar cosas distintas en otra escena o en otro equipo.
+    /// Quien no lo implementa va después, en el orden en que se apuntó.
+    /// </summary>
+    public interface IGeneratedOrder
+    {
+        int GeneratedOrder { get; }
+    }
+
     /// <summary>
     /// Genera el layout con una semilla e instancia el mapa: módulos, puertas, tapones, NavMesh y plan de poblado.
     /// En online: el host elige la semilla y la envía; los clientes llaman a Generate(semilla).
@@ -77,7 +89,16 @@ namespace ProcGen
                       $"{CurrentLayout.plugs.Count} tapones, intento {CurrentLayout.attempt}, válido {CurrentLayout.valid}, " +
                       $"hash {CurrentHash:X8}. Salidas {CurrentPopulation.escapes.Count}, loot {CurrentPopulation.loot.Count}, " +
                       $"enemigos {CurrentPopulation.enemies.Count}.", this);
-            if (!structureOnly) Generated?.Invoke(this);
+            if (!structureOnly) RaiseGenerated();
+        }
+
+        /// <summary>Avisa a los de Generated en orden fijo (<see cref="IGeneratedOrder"/>); OrderBy respeta el orden en los empates.</summary>
+        void RaiseGenerated()
+        {
+            var calls = Generated?.GetInvocationList();
+            if (calls == null) return;
+            foreach (var d in calls.OrderBy(d => d.Target is IGeneratedOrder o ? o.GeneratedOrder : int.MaxValue))
+                ((Action<MapBuilder>)d)(this);
         }
 
         public void Clear()
@@ -117,7 +138,7 @@ namespace ProcGen
                 foreach (var l in layout.links)
                 {
                     var con = Instances[l.moduleA].GetConnectors()[l.connA];
-                    if (con.IsVertical) continue;
+                    if (con.IsVertical || con.type == ConnectorType.Large) continue;   // pasillo con pasillo: abierto, sin marco
                     var door = Instantiate(moduleSet.doorPrefab, con.transform.position, con.transform.rotation, Instances[l.moduleA].transform);
                     door.name = $"Door_{l.moduleA}_{l.moduleB}";
                 }
@@ -125,7 +146,8 @@ namespace ProcGen
             foreach (var p in layout.plugs)
             {
                 var con = Instances[p.module].GetConnectors()[p.conn];
-                var prefab = con.IsVertical ? moduleSet.verticalPlugPrefab : moduleSet.plugPrefab;
+                var prefab = con.IsVertical ? moduleSet.verticalPlugPrefab
+                           : con.type == ConnectorType.Large ? moduleSet.largePlugPrefab : moduleSet.plugPrefab;
                 if (prefab == null) continue;
                 var plug = Instantiate(prefab, con.transform.position, con.transform.rotation, Instances[p.module].transform);
                 plug.name = $"Plug_{con.name}";

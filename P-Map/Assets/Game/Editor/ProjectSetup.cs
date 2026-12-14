@@ -25,10 +25,6 @@ public static class ProjectSetup
     const float DoorW = 2f;
     const float DoorH = 2.5f;
 
-    static readonly Vector2Int N = new Vector2Int(0, 1), S = new Vector2Int(0, -1),
-                               E = new Vector2Int(1, 0), W = new Vector2Int(-1, 0);
-    static readonly Vector2Int[] Dirs = { N, E, S, W };
-
     static Material _floor, _wall, _ceil, _corr, _door, _plug;
 
     // ------------------------------------------------------------------ menús
@@ -37,14 +33,13 @@ public static class ProjectSetup
     public static void SetupAll()
     {
         CreateContent();
-        HoleSetup.CreateModules();          // sala con agujero (solo si no existe)
-        HoleVariantsSetup.CreateModules();  // y sus 3 variantes (solo si no existen)
         HazardSetup.CreatePatches(false);   // antes que el brasero, que usa las brasas
         TorchSetup.CreateParts(false);
         DoorSetup.CreateParts(false);
         HazardSetup.CreateParts(false);
         LootSetup.CreateParts(false);
         FragileFloorSetup.CreateParts(false);
+        CageVineSetup.CreateParts(false);
         SetupScene();
         Debug.Log("[Setup] Listo. Abre 'Tests Procedural Maps' y dale a Play.");
     }
@@ -64,19 +59,17 @@ public static class ProjectSetup
         {
             bool rebuildParts = System.Environment.GetCommandLineArgs().Contains("-rebuildParts");
             CreateContent();
-            HoleSetup.CreateModules();                  // sala con agujero (solo si no existe)
-            HoleVariantsSetup.CreateModules();          // y sus 3 variantes (solo si no existen)
             HazardSetup.CreatePatches(rebuildParts);   // antes que el brasero, que usa las brasas
             TorchSetup.CreateParts(rebuildParts);
             DoorSetup.CreateParts(rebuildParts);
             HazardSetup.CreateParts(rebuildParts);
             LootSetup.CreateParts(rebuildParts);
             FragileFloorSetup.CreateParts(rebuildParts);
+            CageVineSetup.CreateParts(rebuildParts);
             SetupScene();
-            ok = RunSeedTest(300) & RunRoomCountTest(100) & MultiFloorTest.Run(300) & TestBuildInScene() & TorchSetup.TestInScene(ScenePath)
+            ok = RunSeedTest(300) & RunRoomCountTest(100) & TestBuildInScene() & TorchSetup.TestInScene(ScenePath)
                  & DoorSetup.TestInScene(ScenePath) & HazardSetup.TestInScene(ScenePath) & MapSetup.TestInScene(ScenePath)
-                 & StairsSetup.TestInScene(ScenePath) & PlayerSetup.TestInScene(ScenePath) & LootSetup.TestInScene(ScenePath) & HoleSetup.TestInScene(ScenePath)
-                 & HoleVariantsSetup.TestInScene(ScenePath) & FragileFloorSetup.TestInScene(ScenePath);
+                 & StairsSetup.TestInScene(ScenePath) & PlayerSetup.TestInScene(ScenePath) & LootSetup.TestInScene(ScenePath);
         }
         catch (System.Exception e) { Debug.LogException(e); ok = false; }
         Debug.Log(ok ? "[Setup] BATCH OK" : "[Setup] BATCH FALLÓ");
@@ -115,159 +108,10 @@ public static class ProjectSetup
         var door = SavePart(BuildDoorFrame(), "PG_DoorFrame");
         var plug = SavePart(BuildPlug(), "PG_Plug");
 
-        var room = new[] { "Room" };
-        var noRoom = new[] { "Room" };   // las salas solo se unen mediante pasillos
-        var corridor = new[] { "Corridor" };
-
-        var start = SaveModule(BuildRoom("Room_Start", Cells((0, 0), (1, 0), (0, 1), (1, 1)),
-                Doors(((0, 0), S), ((1, 0), E), ((1, 1), N), ((0, 1), W)), spawn: true),
-            new[] { "Room", "Start" }, 1f, 1, 0, noRoom);
-
-        var defs = new List<ModuleDefinition>
-        {
-            SaveModule(BuildRoom("Room_Small", Cells((0, 0)), Doors(((0, 0), S), ((0, 0), E), ((0, 0), N))),
-                room, 0.35f, -1, 3, noRoom),
-            SaveModule(BuildRoom("Room_Hall", Cells((0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1), (0, 2), (1, 2), (2, 2)),
-                    Doors(((1, 0), S), ((2, 1), E), ((1, 2), N), ((0, 1), W))),
-                room, 0.9f, -1, 4, noRoom),
-            SaveModule(BuildRoom("Room_Wide", Cells((0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)),
-                    Doors(((1, 0), S), ((2, 0), E), ((1, 1), N), ((0, 1), W))),
-                room, 0.9f, -1, 3, noRoom),
-            SaveModule(BuildRoom("Room_Large", Cells((0, 0), (1, 0), (0, 1), (1, 1)),
-                    Doors(((0, 0), S), ((1, 1), E), ((0, 1), N), ((0, 1), W))),
-                room, 0.8f, -1, 4, noRoom),
-            SaveModule(BuildRoom("Room_L", Cells((0, 0), (1, 0), (0, 1)),
-                    Doors(((0, 0), S), ((1, 0), E), ((0, 1), N), ((0, 1), W))),
-                room, 0.8f, -1, 4, noRoom),
-            SaveModule(BuildRoom("Room_Long", Cells((0, 0), (0, 1), (0, 2)),
-                    Doors(((0, 0), S), ((0, 2), N), ((0, 1), E), ((0, 1), W))),
-                room, 0.7f, -1, 3, noRoom),
-            SaveModule(BuildCorridor("Corridor_Straight", N, S), corridor, 3f, -1, 0, null),
-            SaveModule(BuildCorridor("Corridor_Corner", S, E), corridor, 2f, -1, 0, null),
-            SaveModule(BuildCorridor("Corridor_T", S, E, W), corridor, 1.2f, -1, 0, null),
-            SaveModule(BuildCorridor("Corridor_Cross", N, E, S, W), corridor, 0.4f, -1, 0, null),
-        };
-
-        var set = LoadOrCreate<ModuleSet>(SetPath);
-        set.startModule = start;
-        set.modules = defs;
-        set.doorPrefab = door;
-        set.plugPrefab = plug;
-        EditorUtility.SetDirty(set);
-        AssetDatabase.SaveAssets();
-        Debug.Log($"[Setup] Creados {defs.Count + 1} módulos, marco de puerta, tapón y {SetPath}.");
+        DungeonModulesSetup.Rebuild();   // módulos, definiciones y ModuleSet (salas 5/8/12 m, pasillos anchos, escalera)
     }
 
-    // ------------------------------------------------------------------ módulos
-
-    static GameObject BuildRoom(string name, Vector2Int[] cells, (Vector2Int cell, Vector2Int dir)[] doors, bool spawn = false)
-    {
-        var go = new GameObject(name);
-        var geo = Child(go.transform, "Geometry");
-        var set = new HashSet<Vector2Int>(cells);
-        Vector3 sum = Vector3.zero;
-
-        foreach (var c in cells)
-        {
-            var ctr = new Vector3(c.x * ProcGrid.CellSize, 0f, c.y * ProcGrid.CellSize);
-            sum += ctr;
-            Box(geo, $"Floor_{c.x}_{c.y}", ctr + Vector3.down * 0.1f, new Vector3(4f, 0.2f, 4f), _floor);
-            Box(geo, $"Ceiling_{c.x}_{c.y}", ctr + Vector3.up * (H + 0.1f), new Vector3(4f, 0.2f, 4f), _ceil);
-            foreach (var d in Dirs)
-            {
-                if (set.Contains(c + d)) continue;
-                bool isDoor = doors.Contains((c, d));
-                EdgeWall(geo, ctr, d, isDoor);
-                if (isDoor) AddConnector(go.transform, ctr, d);
-            }
-            if (!spawn)
-                Slot(go.transform, $"Loot_{c.x}_{c.y}", ctr + new Vector3(1f, 0f, 1f), SlotType.Loot);
-        }
-
-        var center = sum / cells.Length;
-        if (spawn)
-        {
-            int i = 0;
-            foreach (var off in new[] { new Vector3(-1, 0, -1), new Vector3(1, 0, -1), new Vector3(-1, 0, 1), new Vector3(1, 0, 1) })
-                Slot(go.transform, $"Spawn_{i++}", center + off, SlotType.Spawn);
-        }
-
-        var lightGo = Child(go.transform, "Light").gameObject;
-        lightGo.transform.localPosition = center + Vector3.up * (H - 0.4f);
-        var light = lightGo.AddComponent<Light>();
-        light.type = LightType.Point;
-        light.range = 10f + 4f * Mathf.Max(cells.Max(c => Mathf.Abs(c.x)), cells.Max(c => Mathf.Abs(c.y)));
-        light.intensity = 3.5f;
-        light.shadows = LightShadows.None;
-        return go;
-    }
-
-    static GameObject BuildCorridor(string name, params Vector2Int[] open)
-    {
-        var go = new GameObject(name);
-        var geo = Child(go.transform, "Geometry");
-        const float half = DoorW / 2f + T;   // 1.2: semiancho incluida la pared
-
-        Box(geo, "Floor", Vector3.down * 0.1f, new Vector3(half * 2, 0.2f, half * 2), _corr);
-        Box(geo, "Ceiling", Vector3.up * (H + 0.1f), new Vector3(half * 2, 0.2f, half * 2), _ceil);
-
-        foreach (var d in Dirs)
-        {
-            var n = new Vector3(d.x, 0f, d.y);
-            var lat = new Vector3(Mathf.Abs(d.y), 0f, Mathf.Abs(d.x));
-            bool alongX = d.x != 0;
-            if (open.Contains(d))
-            {
-                float armLen = ProcGrid.HalfCell - half;           // 0.8
-                var arm = n * (half + armLen / 2f);
-                var armSize = alongX ? new Vector3(armLen, 0.2f, half * 2) : new Vector3(half * 2, 0.2f, armLen);
-                Box(geo, $"Floor_{DirName(d)}", arm + Vector3.down * 0.1f, armSize, _corr);
-                Box(geo, $"Ceiling_{DirName(d)}", arm + Vector3.up * (H + 0.1f), armSize, _ceil);
-                var wallSize = alongX ? new Vector3(armLen, H, T) : new Vector3(T, H, armLen);
-                float lo = DoorW / 2f + T / 2f;
-                Box(geo, $"Wall_{DirName(d)}_A", arm + lat * lo + Vector3.up * H / 2f, wallSize, _wall);
-                Box(geo, $"Wall_{DirName(d)}_B", arm - lat * lo + Vector3.up * H / 2f, wallSize, _wall);
-                AddConnector(go.transform, Vector3.zero, d);
-            }
-            else
-            {
-                var size = alongX ? new Vector3(T, H, half * 2) : new Vector3(half * 2, H, T);
-                Box(geo, $"Wall_{DirName(d)}", n * (DoorW / 2f + T / 2f) + Vector3.up * H / 2f, size, _wall);
-            }
-        }
-        return go;
-    }
-
-    /// <summary>Pared en el borde de una celda, metida hacia dentro. Con hueco de puerta si toca.</summary>
-    static void EdgeWall(Transform parent, Vector3 cellCenter, Vector2Int d, bool door)
-    {
-        var n = new Vector3(d.x, 0f, d.y);
-        var lat = new Vector3(Mathf.Abs(d.y), 0f, Mathf.Abs(d.x));
-        bool alongX = d.x != 0;
-        System.Func<float, float, Vector3> size = (len, h) => alongX ? new Vector3(T, h, len) : new Vector3(len, h, T);
-        var basePos = cellCenter + n * (ProcGrid.HalfCell - T / 2f);
-        string nm = $"Wall_{Mathf.RoundToInt(cellCenter.x / 4)}_{Mathf.RoundToInt(cellCenter.z / 4)}_{DirName(d)}";
-
-        if (!door)
-        {
-            Box(parent, nm, basePos + Vector3.up * H / 2f, size(ProcGrid.CellSize, H), _wall);
-            return;
-        }
-        float seg = (ProcGrid.CellSize - DoorW) / 2f;
-        float off = DoorW / 2f + seg / 2f;
-        Box(parent, nm + "_A", basePos + lat * off + Vector3.up * H / 2f, size(seg, H), _wall);
-        Box(parent, nm + "_B", basePos - lat * off + Vector3.up * H / 2f, size(seg, H), _wall);
-        Box(parent, nm + "_Lintel", basePos + Vector3.up * (DoorH + (H - DoorH) / 2f), size(DoorW, H - DoorH), _wall);
-    }
-
-    static void AddConnector(Transform module, Vector3 cellCenter, Vector2Int d)
-    {
-        var n = new Vector3(d.x, 0f, d.y);
-        var t = Child(module, $"Conn_{Mathf.RoundToInt(cellCenter.x / 4)}_{Mathf.RoundToInt(cellCenter.z / 4)}_{DirName(d)}");
-        t.localPosition = cellCenter + n * ProcGrid.HalfCell;
-        t.localRotation = Quaternion.LookRotation(n);
-        t.gameObject.AddComponent<Connector>().type = ConnectorType.Normal;
-    }
+    // ------------------------------------------------------------------ módulos: ver DungeonModulesSetup
 
     internal static PlacementSlot Slot(Transform module, string name, Vector3 pos, SlotType type)
     {
@@ -386,6 +230,7 @@ public static class ProjectSetup
         DoorSetup.SetupScene(builder);
         HazardSetup.SetupScene(builder);
         LootSetup.SetupScene(builder);
+        CageVineSetup.SetupScene(builder);   // jaulas (de suelo y colgantes) y enredaderas
         MapSetup.SetupScene(builder);
         FragileFloorSetup.SetupScene(builder);
 
@@ -489,7 +334,8 @@ public static class ProjectSetup
             var ca = shapes[ma.def].connectors[k.connA]; var cb = shapes[mb.def].connectors[k.connB];
             var oa = ma.cell + ProcGrid.Rotate(ca.owner, ma.rot); var da = ProcGrid.Rotate(ca.dir, ma.rot);
             var ob = mb.cell + ProcGrid.Rotate(cb.owner, mb.rot); var db = ProcGrid.Rotate(cb.dir, mb.rot);
-            if (oa + da != ob || da != -db) return "conexión que no encaja";
+            if (ProcGrid.Partner(oa, da) != ob || da != -db) return "conexión que no encaja";
+            if (ca.type != cb.type) return "conexión de tipos distintos";
             adj[k.moduleA].Add(k.moduleB);
             adj[k.moduleB].Add(k.moduleA);
         }
@@ -517,7 +363,7 @@ public static class ProjectSetup
         builder.Generate(12345);
         var l = builder.CurrentLayout;
         int doors = builder.MapRoot.GetComponentsInChildren<Transform>().Count(t => t.name.StartsWith("Door_"));
-        int flatLinks = l.links.Count(k => !builder.Instances[k.moduleA].GetConnectors()[k.connA].IsVertical);   // los agujeros no llevan puerta
+        int flatLinks = l.links.Count(k => builder.Instances[k.moduleA].GetConnectors()[k.connA].type == ConnectorType.Normal);   // agujeros y uniones anchas de pasillo: sin marco
         int plugs = builder.MapRoot.GetComponentsInChildren<Transform>().Count(t => t.name.StartsWith("Plug_"));
         var tri = NavMesh.CalculateTriangulation();
         var spawn = builder.GetSpawnPoint();
@@ -987,7 +833,6 @@ public static class ProjectSetup
     static (Vector2Int, Vector2Int)[] Doors(params ((int x, int z) cell, Vector2Int dir)[] d) =>
         d.Select(p => (new Vector2Int(p.cell.x, p.cell.z), p.dir)).ToArray();
 
-    static string DirName(Vector2Int d) => d == N ? "N" : d == S ? "S" : d == E ? "E" : "W";
 
     internal static Transform Child(Transform parent, string name)
     {

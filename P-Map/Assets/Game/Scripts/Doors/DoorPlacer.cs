@@ -9,8 +9,10 @@ using UnityEngine;
 /// </summary>
 [ExecuteAlways]
 [RequireComponent(typeof(MapBuilder))]
-public class DoorPlacer : MonoBehaviour
+public class DoorPlacer : MonoBehaviour, IGeneratedOrder
 {
+    public int GeneratedOrder => 30;
+
     public SwingDoor swingDoorPrefab;
     public GuillotineDoor guillotinePrefab;
     [Range(0f, 1f)] public float swingChance = 0.1f;

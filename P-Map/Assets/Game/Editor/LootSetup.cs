@@ -318,10 +318,11 @@ public static class LootSetup
                 var li = full1.Item.GetComponent<LootItem>();
                 if (li != null)
                 {
+                    if (!full1.CanInteract(null)) Fail("con algo dentro, no se puede coger mirando al cofre");
                     LootItem got = null;
                     void OnPick(LootItem x, Interactor w) => got = x;
                     LootItem.PickedUp += OnPick;
-                    LootItem.PickupRequest(li, null);
+                    full1.Interact(null);   // la F sobre el cofre abierto coge lo de dentro
                     LootItem.PickedUp -= OnPick;
                     if (got != li || li.gameObject.activeSelf) Fail("coger el objeto no avisa o no desaparece");
                 }

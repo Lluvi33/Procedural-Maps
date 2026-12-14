@@ -9,8 +9,11 @@ using UnityEngine;
 /// </summary>
 [ExecuteAlways]
 [RequireComponent(typeof(MapBuilder))]
-public class TorchPlacer : MonoBehaviour
+public class TorchPlacer : MonoBehaviour, IGeneratedOrder
 {
+    /// <summary>El primero: jaulas y enredaderas se colocan después y se apartan de sus fuegos (nunca al revés).</summary>
+    public int GeneratedOrder => 10;
+
     public WallTorch torchPrefab;
 
     [Header("Cantidad (modo automático)")]
@@ -37,8 +40,12 @@ public class TorchPlacer : MonoBehaviour
 
     [Header("Braseros (fuego fijo y siempre encendido para volver a encender antorchas)")]
     public Flammable brazierPrefab;
-    [Tooltip("Cuántos por mapa, como mucho uno por sala (no en la inicial). Usa slots Brazier si la sala los tiene.")]
+    [Tooltip("Cuántos por mapa, como mucho uno por sala (no en la inicial). Usa slots Brazier si la sala los tiene; si no, hacia el centro de la sala.")]
     [Min(0)] public int braziers = 2;
+    [Tooltip("Braseros en pasillos (siempre arrimados a una pared, nunca en medio).")]
+    [Min(0)] public int corridorBraziers = 1;
+    [Tooltip("Parte central de la sala donde puede ir un brasero (0,5 = la mitad del ancho y del largo).")]
+    [Range(0.2f, 1f)] public float brazierCenterShare = 0.5f;
 
     public List<WallTorch> Torches { get; } = new List<WallTorch>();
     public List<TorchItem> LooseTorches { get; } = new List<TorchItem>();
@@ -85,8 +92,10 @@ public class TorchPlacer : MonoBehaviour
             else
             {
                 FindWalls(inst, shape, spots);
+                // torchesPerRoomCell = por cada 16 m² de planta (lo que medía una celda antes de la rejilla de 0,5 m).
+                float area16 = shape.cells.Length * ProcGrid.CellSize * ProcGrid.CellSize / 16f;
                 count = shape.def.HasTag(roomTag)
-                    ? Mathf.Clamp(Mathf.RoundToInt(shape.cells.Length * torchesPerRoomCell), 1, maxPerModule)
+                    ? Mathf.Clamp(Mathf.RoundToInt(area16 * torchesPerRoomCell), 1, maxPerModule)
                     : (rng.Range(1000) < Mathf.RoundToInt(corridorChance * 1000f) ? 1 : 0);
             }
 
@@ -121,7 +130,6 @@ public class TorchPlacer : MonoBehaviour
         return rooms;
     }
 
-    /// <summary>Braseros siempre encendidos en salas al azar (otro flujo de la semilla). Son fijos: parte del mapa.</summary>
     /// <summary>
     /// ¿Está debajo de un agujero del techo (a menos de 'radius' del DropLanding, o dentro de sus HoleArea con margen)
     /// o al borde de un agujero del suelo marcado con HoleArea?
@@ -129,49 +137,81 @@ public class TorchPlacer : MonoBehaviour
     static bool UnderHole(Module inst, Vector3 p, float radius) =>
         HoleArea.UnderCeilingHole(inst, p, 0.6f, radius) || HoleArea.OverFloorHole(inst, p, 0.5f);
 
+    /// <summary>Braseros siempre encendidos en salas y pasillos al azar (otro flujo de la semilla). Son fijos: parte del mapa.</summary>
     void PlaceBraziers(MapBuilder b)
     {
-        if (brazierPrefab == null || braziers <= 0) return;
+        if (brazierPrefab == null) return;
         var layout = b.CurrentLayout;
         var rng = new PcgRandom(PcgRandom.Mix(layout.seed, 4000 + layout.attempt));
-        var rooms = RoomsExceptStart(b);
-        for (int i = 0; i < braziers && rooms.Count > 0; i++)
+        var corridors = new List<int>();
+        for (int m = 1; m < layout.modules.Count; m++)
         {
-            int pick = rng.Range(rooms.Count);
-            int m = rooms[pick];
-            rooms.RemoveAt(pick);
-            var inst = b.Instances[m];
-            var shape = b.Shapes[layout.modules[m].def];
+            var sh = b.Shapes[layout.modules[m].def];
+            if (!sh.def.HasTag(roomTag) && sh.Floors == 1) corridors.Add(m);   // en la escalera no
+        }
+        PlaceBraziersIn(b, RoomsExceptStart(b), braziers, false, rng);
+        PlaceBraziersIn(b, corridors, corridorBraziers, true, rng);
+        Physics.SyncTransforms();
+    }
+
+    /// <summary>'count' braseros en módulos al azar de 'pool', como mucho uno en cada uno. Si en uno no cabe, prueba en otro.</summary>
+    void PlaceBraziersIn(MapBuilder b, List<int> pool, int count, bool corridor, PcgRandom rng)
+    {
+        for (int made = 0; made < count && pool.Count > 0;)
+        {
+            int pick = rng.Range(pool.Count);
+            int m = pool[pick];
+            pool.RemoveAt(pick);
+            if (TryBrazier(b, m, corridor, rng)) made++;
+        }
+    }
+
+    bool TryBrazier(MapBuilder b, int m, bool corridor, PcgRandom rng)
+    {
+        var inst = b.Instances[m];
+        var shape = b.Shapes[b.CurrentLayout.modules[m].def];
+        var slots = new List<PlacementSlot>();
+        foreach (var s in inst.GetSlots()) if (s.type == SlotType.Brazier) slots.Add(s);
+        var zones = PropPlacer.DoorZones(b, m);
+        var walk = PropPlacer.BuildWalk(b, m);
+        if (walk == null) return false;
+        for (int attempt = 0; attempt < 6; attempt++)
+        {
             Vector3 pos;
             Quaternion rot;
-            var slots = new List<PlacementSlot>();
-            foreach (var s in inst.GetSlots()) if (s.type == SlotType.Brazier) slots.Add(s);
             if (slots.Count > 0)
             {
                 var s = slots[rng.Range(slots.Count)];
                 pos = s.transform.position;
                 rot = s.transform.rotation;
             }
+            else if (corridor)
+            {
+                // En un pasillo, siempre arrimado a la pared.
+                if (!WallSpots.Find(inst, shape, rng, 0.45f, out pos, out rot, out _)) continue;
+                if (UnderHole(inst, pos, 2.1f)) continue;
+            }
             else
             {
-                // Centro de una celda al azar (lejos de las paredes y de los huecos de puerta).
-                var cell = shape.cells[rng.Range(shape.cells.Length)];
-                var top = inst.transform.TransformPoint(ProcGrid.CellToLocal(cell) + Vector3.up * 1.5f);
-                if (!Physics.Raycast(top, Vector3.down, out var hit, 3f, ~0, QueryTriggerInteraction.Ignore)) continue;
-                if (UnderHole(inst, hit.point, 2.1f)) continue;   // ahí cae quien baja por el agujero
+                // En una sala, hacia el centro (la parte central de 'brazierCenterShare').
+                var bounds = WallSpots.LocalBounds(shape);
+                var local = bounds.center + new Vector3(bounds.extents.x * brazierCenterShare * (rng.Range(-1000, 1001) / 1000f), 0f,
+                                                        bounds.extents.z * brazierCenterShare * (rng.Range(-1000, 1001) / 1000f));
+                if (!WallSpots.Floor(inst.transform.TransformPoint(local + Vector3.up * 1.5f), 3f, inst.transform, out var hit)) continue;
                 pos = hit.point;
+                if (UnderHole(inst, pos, 2.1f)) continue;   // ahí cae quien baja por el agujero
                 rot = Quaternion.Euler(0f, rng.Range(4) * 90f, 0f);
             }
-            if (WalkCheck.NearDoor(PropPlacer.DoorZones(b, m), pos, 0.45f)) continue;   // ni en el paso ni donde barre una puerta
-            var walk = PropPlacer.BuildWalk(b, m);
+            if (WalkCheck.NearDoor(zones, pos, 0.45f)) continue;   // ni en el paso ni donde barre una puerta
             var br = Instantiate(brazierPrefab, pos, rot, inst.transform);
             Physics.SyncTransforms();
-            if (walk == null || !walk.Accept(br.gameObject)) { DestroyImmediate(br.gameObject); Physics.SyncTransforms(); continue; }
+            if (!walk.Accept(br.gameObject)) { DestroyImmediate(br.gameObject); Physics.SyncTransforms(); continue; }
             br.name = $"Brazier_{Braziers.Count:00}";
             br.SetBurning(true, true);
             Braziers.Add(br);
+            return true;
         }
-        Physics.SyncTransforms();
+        return false;
     }
 
     /// <summary>
@@ -193,34 +233,26 @@ public class TorchPlacer : MonoBehaviour
     void SpawnLoose(MapBuilder b, int module, PcgRandom rng)
     {
         var shape = b.Shapes[b.CurrentLayout.modules[module].def];
-        var root = b.Instances[module].transform;
-        // Hasta 4 intentos: que caiga en el suelo del módulo y no encima de un brasero u otro objeto.
-        RaycastHit hit = default;
-        bool found = false;
-        float yaw = 0f;
-        for (int attempt = 0; attempt < 4 && !found; attempt++)
+        var inst = b.Instances[module];
+        // Tumbada junto a una pared, a lo largo de ella (nunca en medio de la sala) y sin nada encima ni al lado.
+        for (int attempt = 0; attempt < 8; attempt++)
         {
-            var cell = shape.cells[rng.Range(shape.cells.Length)];
-            var offset = new Vector3(rng.Range(-100, 101) / 100f, 0f, rng.Range(-100, 101) / 100f);
-            yaw = rng.Range(360);
-            var top = root.TransformPoint(ProcGrid.CellToLocal(cell) + offset + Vector3.up * 1.5f);
-            found = Physics.Raycast(top, Vector3.down, out hit, 3f, ~0, QueryTriggerInteraction.Ignore)
-                    && hit.collider.transform.IsChildOf(root) && hit.collider.GetComponentInParent<Flammable>() == null
-                    && !Occupied(hit.point + Vector3.up * 0.45f, 0.4f, b.MapRoot)
-                    && !UnderHole(b.Instances[module], hit.point, 1.6f);
+            if (!WallSpots.Find(inst, shape, rng, 0.4f, out var pos, out var back, out _)) continue;
+            var along = Quaternion.Euler(0f, (back.eulerAngles.y + 90f + rng.Range(-15, 16)) % 360f, 0f);
+            var low = pos + Vector3.up * 0.32f;
+            if (Occupied(low, low + along * Vector3.forward * 0.6f, 0.2f, b.MapRoot) || UnderHole(inst, pos, 1.6f)) continue;
+            var t = Instantiate(looseTorchPrefab, pos + Vector3.up * 0.06f, along * Quaternion.Euler(90f, 0f, 0f), inst.transform);
+            t.name = $"LooseTorch_{LooseTorches.Count:00}";
+            LooseTorches.Add(t);
+            Physics.SyncTransforms();
+            return;
         }
-        if (!found) return;
-        var rot = Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(90f, 0f, 0f);   // tumbada
-        var t = Instantiate(looseTorchPrefab, hit.point + Vector3.up * 0.06f, rot, root);
-        t.name = $"LooseTorch_{LooseTorches.Count:00}";
-        LooseTorches.Add(t);
-        Physics.SyncTransforms();
     }
 
-    /// <summary>Hay algo del mapa en esa esfera. Solo cuenta lo del mapa (no jugadores) para que sea igual en todos los equipos.</summary>
-    static bool Occupied(Vector3 center, float radius, Transform mapRoot)
+    /// <summary>Hay algo del mapa en esa cápsula. Solo cuenta lo del mapa (no jugadores) para que sea igual en todos los equipos.</summary>
+    static bool Occupied(Vector3 from, Vector3 to, float radius, Transform mapRoot)
     {
-        foreach (var c in Physics.OverlapSphere(center, radius, ~0, QueryTriggerInteraction.Ignore))
+        foreach (var c in Physics.OverlapCapsule(from, to, radius, ~0, QueryTriggerInteraction.Ignore))
             if (mapRoot == null || c.transform.IsChildOf(mapRoot)) return true;
         return false;
     }

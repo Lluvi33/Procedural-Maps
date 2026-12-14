@@ -8,69 +8,55 @@ using UnityEngine.AI;
 using UnityEngine.ProBuilder;
 
 /// <summary>
-/// Módulo de escalera (Corridor_Stairs): un pasillo que sube un piso. Se crea una sola vez; después es un módulo más del usuario.
-/// Planta de 1×3 celdas: abajo ocupa las dos primeras, arriba las dos últimas. Entra por el sur y sale por el norte, un piso más arriba.
+/// Módulo de escalera (Corridor_Stairs): un pasillo que sube un piso (5 m). Lo crea DungeonModulesSetup junto a los demás.
+/// Planta de 3 × 12 m (rejilla de 0,5 m): entrada llana abajo (z 0-2,75), peldaños (2,75-9) y salida llana arriba (9-12).
+/// Abajo ocupa z 0-9 y arriba z 4,5-12. Entra por el sur y sale por el norte, un piso más arriba.
 /// </summary>
 public static class StairsSetup
 {
     const string Name = "Corridor_Stairs";
     const string DefPath = ProjectSetup.Root + "/Definitions/MD_" + Name + ".asset";
 
-    const float H = 3.6f;                          // altura libre
+    const float H = 3.6f;                          // altura libre, como los pasillos
     const float T = 0.2f;                          // grosor de pared
-    const float W = 2f;                            // ancho libre, como los pasillos
-    const float Rise = ProcGrid.FloorHeight;
-    const int Steps = 20;                          // peldaños de 20 cm
-    const float StairEnd = 6f, StairLength = 5f;   // de z = 1 a 6 (huella de 25 cm): deja sitio para abrir una puerta y 2,4 m de altura bajo el techo de la entrada
+    const float Outer = 3f;                        // ancho exterior
+    const float W = Outer - 2f * T;                // ancho libre (2,6 m)
+    const float Length = 12f;
+    const float Rise = ProcGrid.FloorHeight;       // 5 m
+    const int Steps = 25;                          // peldaños de 20 cm
+    const float StairEnd = 9f, StairLength = 6.25f; // de z = 2,75 a 9 (huella de 25 cm, 38,7° como antes): sitio para abrir una puerta en cada extremo
+    const float LowCeilingEnd = 4.5f;              // techo de la entrada hasta aquí: debajo quedan 2,2 m sobre el peldaño
+    static readonly Vector3 Corner = new Vector3(ProcGrid.HalfCell, 0f, ProcGrid.HalfCell);   // dibujado desde la esquina; pivote a 0,25 m
 
-    [MenuItem("Tools/ProcGen/4. Crear el módulo de escalera (solo si no existe)")]
-    public static void CreateModule()
-    {
-        var set = AssetDatabase.LoadAssetAtPath<ModuleSet>(ProjectSetup.SetPath);
-        if (set == null) { Debug.LogError("[Setup] No existe " + ProjectSetup.SetPath); return; }
-        if (AssetDatabase.LoadAssetAtPath<ModuleDefinition>(DefPath) != null)
-        {
-            Debug.Log("[Setup] Ya existe " + DefPath + ": no se toca.");
-            return;
-        }
-
-        // Es un pasillo más (tag Corridor): si no lleva a ningún sitio, el generador lo quita.
-        var def = ProjectSetup.SaveModule(Build(), new[] { "Corridor", "Stairs" }, 0.6f, -1, 6, new[] { "Stairs" });
-        set.modules.Add(def);
-        set.version++;
-        EditorUtility.SetDirty(set);
-        AssetDatabase.SaveAssets();
-        Debug.Log($"[Setup] Creado {Name} y añadido a {ProjectSetup.SetPath} (versión {set.version}).");
-    }
-
-    static GameObject Build()
+    /// <summary>La escalera, con su Module y sus celdas (sin guardar). La guarda DungeonModulesSetup.</summary>
+    internal static GameObject Build()
     {
         var floor = Mat("M_CorridorFloor");
         var wall = Mat("M_Wall");
         var ceil = Mat("M_Ceiling");
         var go = new GameObject(Name);
         var geo = ProjectSetup.Child(go.transform, "Geometry");
-        const float outer = W + 2f * T, side = W / 2f + T / 2f;
+        const float cx = Outer / 2f;   // eje de la escalera (desde la esquina)
 
-        // Cajas por sus límites: más fácil de leer que centro y tamaño.
+        // Cajas por sus límites, medidas desde la esquina sur-oeste del módulo.
         void Box(string name, float x0, float x1, float y0, float y1, float z0, float z1, Material mat) =>
-            ProjectSetup.Box(geo, name, new Vector3(x0 + x1, y0 + y1, z0 + z1) / 2f, new Vector3(x1 - x0, y1 - y0, z1 - z0), mat);
+            ProjectSetup.Box(geo, name, new Vector3(x0 + x1, y0 + y1, z0 + z1) / 2f - Corner, new Vector3(x1 - x0, y1 - y0, z1 - z0), mat);
 
-        // Entrada, abajo (celda 0).
-        Box("Floor", -outer / 2f, outer / 2f, -0.2f, 0f, -2f, 2f, floor);
-        Box("Ceiling", -outer / 2f, outer / 2f, H, H + 0.2f, -2f, 2f, ceil);
-        // Salida, arriba (celda 2).
-        Box("Floor_Top", -outer / 2f, outer / 2f, Rise - 0.2f, Rise, 6f, 10f, floor);
-        Box("Ceiling_Top", -outer / 2f, outer / 2f, Rise + H, Rise + H + 0.2f, 2f, 10f, ceil);
+        // Abajo: suelo hasta el final de los peldaños y techo de la entrada.
+        Box("Floor", 0f, Outer, -0.2f, 0f, 0f, StairEnd, floor);
+        Box("Ceiling", 0f, Outer, H, H + 0.2f, 0f, LowCeilingEnd, ceil);
+        // Arriba: salida llana y techo sobre todo el hueco de la escalera.
+        Box("Floor_Top", 0f, Outer, Rise - 0.2f, Rise, StairEnd, Length, floor);
+        Box("Ceiling_Top", 0f, Outer, Rise + H, Rise + H + 0.2f, LowCeilingEnd, Length, ceil);
         // Cierra el hueco de la escalera por encima del techo de la entrada.
-        Box("Wall_Shaft", -W / 2f, W / 2f, H, Rise + H, 2f, 2f + T, wall);
-        foreach (int s in new[] { -1, 1 })
+        Box("Wall_Shaft", T, Outer - T, H + 0.2f, Rise + H, LowCeilingEnd, LowCeilingEnd + T, wall);
+        foreach (int s in new[] { 0, 1 })
         {
-            string n = s < 0 ? "W" : "E";
-            float a = s * side - T / 2f, b = s * side + T / 2f;
-            Box("Wall_" + n, a, b, 0f, H, -2f, 2f, wall);
-            Box("Wall_Stairs_" + n, a, b, 0f, Rise + H, 2f, 6f, wall);
-            Box("Wall_Top_" + n, a, b, Rise, Rise + H, 6f, 10f, wall);
+            string n = s == 0 ? "W" : "E";
+            float a = s == 0 ? 0f : Outer - T, b = a + T;
+            Box("Wall_" + n, a, b, 0f, H, 0f, LowCeilingEnd, wall);
+            Box("Wall_Stairs_" + n, a, b, 0f, Rise + H, LowCeilingEnd, StairEnd, wall);
+            Box("Wall_Top_" + n, a, b, Rise, Rise + H, StairEnd, Length, wall);
         }
 
         // Peldaños: una sola malla de ProBuilder, sin collider. Se pisa una rampa invisible que pasa por el borde de cada
@@ -80,33 +66,39 @@ public static class StairsSetup
         stairs.gameObject.name = "Steps";
         stairs.transform.SetParent(geo, false);
         stairs.transform.localPosition = Vector3.zero;
-        stairs.TranslateVertices(Enumerable.Range(0, stairs.vertexCount).ToArray(), new Vector3(0f, Rise / 2f, z + StairLength / 2f));
+        stairs.TranslateVertices(Enumerable.Range(0, stairs.vertexCount).ToArray(), new Vector3(cx, Rise / 2f, z + StairLength / 2f) - Corner);
         stairs.SetMaterial(stairs.faces, floor);
         stairs.ToMesh();
         stairs.Refresh();
 
-        Vector3 foot = new Vector3(0f, 0f, z - run), top = new Vector3(0f, Rise, StairEnd - run);
+        Vector3 foot = new Vector3(cx, 0f, z - run) - Corner, top = new Vector3(cx, Rise, StairEnd - run) - Corner;
         var ramp = ProjectSetup.Child(geo, "Ramp_Collider");
         ramp.localRotation = Quaternion.LookRotation(top - foot);
         ramp.localPosition = (foot + top) / 2f - ramp.localRotation * Vector3.up * 0.1f;
         ramp.gameObject.AddComponent<BoxCollider>().size = new Vector3(W, 0.2f, (top - foot).magnitude);
         var landing = ProjectSetup.Child(geo, "Landing_Collider").gameObject.AddComponent<BoxCollider>();   // último peldaño
-        landing.center = new Vector3(0f, Rise - 0.1f, StairEnd - run / 2f);
+        landing.center = new Vector3(cx, Rise - 0.1f, StairEnd - run / 2f) - Corner;
         landing.size = new Vector3(W, 0.2f, run);
 
-        Connector("Conn_Bottom_S", new Vector3(0f, 0f, -2f), Vector3.back);
-        Connector("Conn_Top_N", new Vector3(0f, Rise, 10f), Vector3.forward);
+        // Conectores en el centro de cada hueco (puertas de 2 m, como las de los pasillos).
+        Connector("Conn_Bottom_S", new Vector3(cx, 0f, 0f), Vector3.back);
+        Connector("Conn_Top_N", new Vector3(cx, Rise, Length), Vector3.forward);
         void Connector(string name, Vector3 pos, Vector3 dir)
         {
             var t = ProjectSetup.Child(go.transform, name);
-            t.localPosition = pos;
+            t.localPosition = pos - Corner;
             t.localRotation = Quaternion.LookRotation(dir);
             t.gameObject.AddComponent<Connector>().type = ConnectorType.Normal;
         }
 
         // Antorchas a mano: buscándolas solas, alguna quedaría dentro de los peldaños.
-        ProjectSetup.Slot(go.transform, "Torch_Bottom", new Vector3(-W / 2f, 1.7f, 0.3f), SlotType.Torch).transform.localRotation = Quaternion.LookRotation(Vector3.right);
-        ProjectSetup.Slot(go.transform, "Torch_Top", new Vector3(W / 2f, Rise + 1.7f, 7.5f), SlotType.Torch).transform.localRotation = Quaternion.LookRotation(Vector3.left);
+        ProjectSetup.Slot(go.transform, "Torch_Bottom", new Vector3(T, 1.7f, 1.2f) - Corner, SlotType.Torch).transform.localRotation = Quaternion.LookRotation(Vector3.right);
+        ProjectSetup.Slot(go.transform, "Torch_Top", new Vector3(Outer - T, Rise + 1.7f, 10.5f) - Corner, SlotType.Torch).transform.localRotation = Quaternion.LookRotation(Vector3.left);
+
+        // Celdas: abajo hasta el final de los peldaños; arriba desde donde acaba el techo de la entrada.
+        var mod = go.AddComponent<Module>();
+        mod.cells = DungeonModulesSetup.Cells(0, Outer, StairEnd);
+        mod.cells.AddRange(DungeonModulesSetup.Cells(1, Outer, Length, LowCeilingEnd));
         return go;
     }
 
@@ -177,8 +169,9 @@ public static class StairsSetup
             Physics.SyncTransforms();
             foreach (float speed in new[] { 4f, 7f })
             {
-                var up = Walk(root.TransformPoint(0f, 0.05f, -1.2f), root.TransformPoint(0f, Rise, 9f), speed, builder.transform, out float airUp);
-                var down = Walk(root.TransformPoint(0f, Rise + 0.05f, 9f), root.TransformPoint(0f, 0f, -1.2f), speed, builder.transform, out float airDown);
+                Vector3 bottom = new Vector3(Outer / 2f, 0f, 0.8f) - Corner, upper = new Vector3(Outer / 2f, Rise, Length - 1f) - Corner;
+                var up = Walk(root.TransformPoint(bottom + Vector3.up * 0.05f), root.TransformPoint(upper), speed, builder.transform, out float airUp);
+                var down = Walk(root.TransformPoint(upper + Vector3.up * 0.05f), root.TransformPoint(bottom), speed, builder.transform, out float airDown);
                 if (up != null) Fail($"a {speed} m/s no se llega arriba: {up}");
                 if (down != null) Fail($"a {speed} m/s no se llega abajo: {down}");
                 if (airUp > 10f || airDown > 10f) Fail($"a {speed} m/s va a saltitos");

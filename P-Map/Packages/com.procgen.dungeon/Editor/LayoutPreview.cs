@@ -42,7 +42,7 @@ namespace ProcGen.EditorTools
             // Conexiones de más sobre las justas para unirlo todo = caminos alternativos.
             s.loops = layout.links.Count - (layout.modules.Count - 1);
             foreach (int d in Populator.Distances(layout)) s.farthest = Mathf.Max(s.farthest, d);
-            s.sizeMeters = new Vector2Int(max.x - min.x + 1, max.z - min.z + 1) * Mathf.RoundToInt(ProcGrid.CellSize);
+            s.sizeMeters = new Vector2Int(Mathf.RoundToInt((max.x - min.x + 1) * ProcGrid.CellSize), Mathf.RoundToInt((max.z - min.z + 1) * ProcGrid.CellSize));
             return s;
         }
     }
@@ -94,9 +94,10 @@ namespace ProcGen.EditorTools
                 }
 
             int cellsX = max.x - min.x + 2, cellsZ = max.z - min.z + 2;   // media celda de margen a cada lado
-            int cell = Mathf.Clamp(maxSize / Mathf.Max(cellsX, cellsZ), 8, 48) / 4 * 4;
+            int cell = Mathf.Max(2, Mathf.Clamp(maxSize / Mathf.Max(cellsX, cellsZ), 2, 24) / 2 * 2);   // celdas de 0,5 m
             var cv = new Canvas(cellsX * cell, cellsZ * cell);
-            int quarter = cell / 4, wall = Mathf.Max(1, cell / 12);
+            int perMeter = Mathf.RoundToInt(cell / ProcGrid.CellSize);
+            int quarter = Mathf.Max(1, cell / 2), wall = Mathf.Max(1, perMeter / 6);
             Vector2Int Center(Vector3Int c) => new Vector2Int((c.x - min.x + 1) * cell, (c.z - min.z + 1) * cell);
 
             for (int m = 0; m < layout.modules.Count; m++)
@@ -109,14 +110,12 @@ namespace ProcGen.EditorTools
                     var w = pm.cell + ProcGrid.Rotate(local, pm.rot);
                     if (w.y != floor) continue;
                     var p = Center(w);
-                    int half = shape.isCorridor ? quarter : cell / 2;
-                    cv.Box(p, half, half, color);
+                    // Salas y pasillos llenan sus celdas (pasillos anchos); pared donde acaba el módulo.
+                    cv.Box(p, cell / 2, cell / 2, color);
                     foreach (var d in Dirs)
                     {
                         bool same = owner.TryGetValue(w + d, out int o) && o == m;
-                        var side = new Vector2Int(d.x, d.z);
-                        if (shape.isCorridor) { if (same) cv.Arm(p, side, quarter, cell / 2, color); }
-                        else if (!same) cv.Edge(p, side, cell / 2, wall, edge);
+                        if (!same) cv.Edge(p, new Vector2Int(d.x, d.z), cell / 2, wall, edge);
                     }
                 }
             }
@@ -133,13 +132,13 @@ namespace ProcGen.EditorTools
                     continue;
                 }
                 if (ca.y != floor) continue;
-                bool corrA = shapes[layout.modules[l.moduleA].def].isCorridor, corrB = shapes[layout.modules[l.moduleB].def].isCorridor;
                 var dir = new Vector2Int(da.x, da.z);
-                if (corrA) cv.Arm(Center(ca), dir, quarter, cell / 2, CorridorColor);
-                if (corrB) cv.Arm(Center(cb), -dir, quarter, cell / 2, CorridorColor);
-                if (corrA && corrB) continue;   // pasillo con pasillo: hueco abierto, sin marca
-                int thick = wall + 1;
-                cv.Box(Center(ca) + dir * (cell / 2), dir.x != 0 ? thick : quarter, dir.x != 0 ? quarter : thick, DoorColor);
+                var right = new Vector2Int(da.z, -da.x);
+                // Centro del hueco: en la esquina entre la celda dueña y la de su derecha.
+                var mid = Center(ca) + dir * (cell / 2) + right * (cell / 2);
+                int halfW = type == ConnectorType.Large ? 2 * perMeter : perMeter, thick = wall + 1;
+                var doorColor = type == ConnectorType.Large ? CorridorColor : DoorColor;   // unión ancha de pasillos: abierta
+                cv.Box(mid, dir.x != 0 ? thick : halfW, dir.x != 0 ? halfW : thick, doorColor);
             }
 
             // Escaleras: peldaños en las celdas que el módulo ocupa también en el piso de arriba o de abajo.
@@ -152,14 +151,10 @@ namespace ProcGen.EditorTools
                 {
                     var w = pm.cell + ProcGrid.Rotate(local, pm.rot);
                     if (w.y != floor || !(Owns(w + Vector3Int.up) || Owns(w + Vector3Int.down))) continue;
+                    // Tramo de peldaños: rayas azules a lo ancho (la escalera sube por su eje Z local).
                     var p = Center(w);
-                    bool alongX = Owns(w + Dirs[1]) || Owns(w + Dirs[3]);
-                    int half = shape.isCorridor ? quarter : cell / 2, line = Mathf.Max(1, cell / 16);
-                    for (int i = -3; i <= 3; i += 2)
-                    {
-                        int off = i * cell / 8;
-                        cv.Box(p + (alongX ? new Vector2Int(off, 0) : new Vector2Int(0, off)), alongX ? line : half, alongX ? half : line, LadderColor);
-                    }
+                    bool alongX = (pm.rot & 1) == 1;
+                    if ((((alongX ? w.x : w.z) % 2) + 2) % 2 == 0) cv.Box(p, alongX ? 1 : cell / 2, alongX ? cell / 2 : 1, LadderColor);
                 }
                 bool Owns(Vector3Int c) => owner.TryGetValue(c, out int o) && o == m;
             }

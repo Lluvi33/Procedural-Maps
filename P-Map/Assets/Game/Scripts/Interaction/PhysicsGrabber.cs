@@ -3,9 +3,10 @@ using UnityEngine.InputSystem;
 
 /// <summary>
 /// En la cámara del jugador. Agarre físico al estilo R.E.P.O.:
-/// mantén F sobre un Grabbable para sujetarlo delante (choca con todo, pesa según su masa),
+/// mantén F ('holdToGrab' s) sobre un Grabbable para sujetarlo delante (choca con todo, pesa según su masa),
 /// rueda del ratón para acercarlo/alejarlo, clic izquierdo para lanzarlo, suelta la F para dejarlo caer.
-/// Si lo que miras se usa con F (una antorcha suelta, una manivela...), la F es para eso y no se agarra.
+/// Un toque corto de F es solo para usar o coger (Interactor): si lo que miras se usa con F, o esa pulsación ya ha abierto o
+/// cogido algo, no se agarra nada.
 /// </summary>
 public class PhysicsGrabber : MonoBehaviour
 {
@@ -14,6 +15,8 @@ public class PhysicsGrabber : MonoBehaviour
     public Transform owner;
 
     [Header("Sujetar")]
+    [Tooltip("Segundos manteniendo F para agarrar (así un toque nunca agarra).")]
+    public float holdToGrab = 0.2f;
     public float minHoldDistance = 0.9f;
     [Tooltip("Rapidez con la que el objeto va al punto de agarre.")]
     public float followStrength = 12f;
@@ -37,6 +40,11 @@ public class PhysicsGrabber : MonoBehaviour
     bool _hadGravity;
     float _oldAngularDamping;
     GUIStyle _style;
+    Interactor _user;
+    Grabbable _pressed;   // sobre qué se empezó a pulsar la F
+    float _pressTime;
+
+    void Awake() => _user = GetComponent<Interactor>();
 
     void Update()
     {
@@ -46,11 +54,19 @@ public class PhysicsGrabber : MonoBehaviour
         bool can = mouse != null && kb != null && FirstPersonController.InputLocked && (player == null || !player.IsDead);
 
         LookingAt = null;
-        if (Held == null && Interactor.Nearest(transform.position, transform.forward, reach, Owner, out var hit))
+        RaycastHit hit = default;
+        if (Held == null && Interactor.Nearest(transform.position, transform.forward, reach, Owner, out hit))
         {
             var g = hit.collider.GetComponentInParent<Grabbable>();
-            if (g != null && CanGrab(g) && !UsedWithE(hit.collider)) LookingAt = g;
-            if (can && LookingAt != null && kb.fKey.wasPressedThisFrame) Grab(LookingAt, hit.point, hit.distance);
+            bool usesF = _user != null && (_user.Current != null || _user.PressUsed);
+            if (g != null && CanGrab(g) && !usesF) LookingAt = g;
+        }
+        if (!can || LookingAt == null || !kb.fKey.isPressed) _pressed = null;
+        else if (kb.fKey.wasPressedThisFrame) { _pressed = LookingAt; _pressTime = 0f; }
+        else if (_pressed == LookingAt && (_pressTime += Time.deltaTime) >= holdToGrab)
+        {
+            _pressed = null;
+            Grab(LookingAt, hit.point, hit.distance);
         }
 
         if (Held == null) return;
@@ -58,13 +74,6 @@ public class PhysicsGrabber : MonoBehaviour
         if (mouse.leftButton.wasPressedThisFrame) { Throw(); return; }
         float scroll = mouse.scroll.ReadValue().y;
         if (Mathf.Abs(scroll) > 0.01f) _distance = Mathf.Clamp(_distance + Mathf.Sign(scroll) * 0.15f, minHoldDistance, reach);
-    }
-
-    bool UsedWithE(Collider c)
-    {
-        var i = c.GetComponentInParent<IInteractable>();
-        var who = GetComponent<Interactor>();
-        return i != null && (who == null || i.CanInteract(who));
     }
 
     bool CanGrab(Grabbable g) =>
@@ -132,7 +141,7 @@ public class PhysicsGrabber : MonoBehaviour
     {
         if (!FirstPersonController.InputLocked) return;
         string text = Held != null ? "[Clic izq.] Lanzar · [Rueda] Acercar/alejar · Suelta [F] para dejarlo"
-                    : LookingAt != null ? "[F] Agarrar (mantén)" : null;
+                    : LookingAt != null ? "Mantén [F] para agarrar" : null;
         if (text == null) return;
         if (_style == null)
         {

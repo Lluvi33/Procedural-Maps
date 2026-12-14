@@ -49,7 +49,7 @@ public sealed class WalkCheck
         {
             if (c < 0 || c >= conns.Length || conns[c] == null || conns[c].IsVertical) continue;
             var t = conns[c].transform;
-            Vector3 inward = _module.TransformPoint(ProcGrid.CellToLocal(conns[c].OwnerCell(_module))) - t.position;
+            Vector3 inward = -t.forward;   // el conector mira hacia fuera del módulo
             inward.y = 0f;
             AddEntry(t.position + inward.normalized * 0.8f);
         }
@@ -205,7 +205,9 @@ public sealed class WalkCheck
         {
             if (z.t == null) continue;
             var l = z.t.InverseTransformPoint(pos);
+            var con = z.t.GetComponent<Connector>();
             float hx = z.door ? 1.2f : 1.1f, hz = z.door ? 2.2f : 1.3f;
+            if (con != null && con.type == ConnectorType.Large) hx = 2.1f;   // unión ancha de pasillos (4 m)
             if (Mathf.Abs(l.x) <= hx + radius && Mathf.Abs(l.z) <= hz + radius) return true;
         }
         return false;

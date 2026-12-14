@@ -4,12 +4,14 @@ using UnityEngine;
 
 /// <summary>
 /// Cofre del mapa. Al colocarse (semilla) decide si lleva algo: 'itemChance' de que salga un objeto de 'pool'.
-/// Con F se abre la tapa y, si lleva algo, aparece dentro (se coge con F). Abierto ya no se cierra.
-/// Tiene física (Rigidbody + Grabbable): se empuja, lo apartan las puertas y las explosiones; abierto se puede agarrar.
+/// Con F se abre la tapa y, si lleva algo, aparece dentro. Otra F lo coge, mirando al objeto o a cualquier parte del cofre:
+/// no hay que acertar en algo de 6 cm. Abierto ya no se cierra.
+/// Tiene física (Rigidbody + Grabbable): se empuja, lo apartan las puertas y las explosiones; abierto y vacío se puede agarrar
+/// (manteniendo F).
 /// Online: lo que lleva sale de la semilla (igual en todos); abrirlo pasa por <see cref="OpenRequest"/> (lo decide el host).
 /// La posición la simula el host, como cualquier objeto físico.
 /// </summary>
-public class LootChest : MonoBehaviour, IInteractable, IPlacedProp
+public class LootChest : MonoBehaviour, IInteractable, IInteractHint, IPlacedProp
 {
     /// <summary>Qué pasa al pedir abrirlo. Por defecto: se abre en local.</summary>
     public static Func<LootChest, bool> OpenRequest = c => { c.Open(); return true; };
@@ -38,14 +40,37 @@ public class LootChest : MonoBehaviour, IInteractable, IPlacedProp
         Content = LootPool.Roll(pool, itemChance, new PcgRandom((ulong)(uint)seed ^ 0xC0FFEEul));
     }
 
-    public string GetPrompt(Interactor who) => "Abrir cofre";
-    public bool CanInteract(Interactor who) => !IsOpen;
-    public void Interact(Interactor who) => OpenRequest(this);
+    /// <summary>Lo que salió al abrirlo, si sigue dentro (nadie lo ha cogido ni se ha caído fuera).</summary>
+    IInteractable ItemInside
+    {
+        get
+        {
+            if (!IsOpen || Item == null || !Item.activeInHierarchy) return null;
+            var p = transform.InverseTransformPoint(Item.transform.position);
+            bool inside = Mathf.Abs(p.x) < 0.45f && Mathf.Abs(p.z) < 0.3f && p.y > -0.05f && p.y < 0.6f;
+            return inside ? Item.GetComponent<IInteractable>() : null;
+        }
+    }
+
+    public string GetPrompt(Interactor who) => IsOpen ? ItemInside?.GetPrompt(who) : "Abrir cofre";
+    public bool CanInteract(Interactor who) => !IsOpen || (ItemInside?.CanInteract(who) ?? false);
+    public void Interact(Interactor who)
+    {
+        if (IsOpen) ItemInside?.Interact(who); else OpenRequest(this);
+    }
+
+    public string GetHint(Interactor who)
+    {
+        var item = ItemInside;
+        return item != null ? (item as IInteractHint)?.GetHint(who) : IsOpen ? "Cofre vacío" : null;
+    }
 
     public void Open()
     {
         if (IsOpen) return;
         IsOpen = true;
+        // La tapa abierta no choca: empujaba lo de dentro al salir, daba contra la pared de detrás y tapaba la mira.
+        if (lid != null) foreach (var c in lid.GetComponentsInChildren<Collider>()) c.enabled = false;
         if (Content != null)
         {
             var p = itemPoint != null ? itemPoint : transform;

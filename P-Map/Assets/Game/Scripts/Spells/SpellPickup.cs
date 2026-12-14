@@ -4,7 +4,7 @@ using UnityEngine;
 /// Un hechizo tirado por el mapa (pergamino que brilla): con F pasa a la barra del jugador.
 /// Dónde y cuáles aparecen es del loot (lógica de juego); esto es solo el objeto del mundo.
 /// </summary>
-public class SpellPickup : MonoBehaviour, IInteractable
+public class SpellPickup : MonoBehaviour, IPickup, IInteractHint
 {
     public Spell spell;
     [Tooltip("Gira y flota para que se vea.")]
@@ -16,6 +16,13 @@ public class SpellPickup : MonoBehaviour, IInteractable
     {
         var bar = who != null ? who.GetComponent<SpellBar>() : null;
         return spell != null && bar != null && !bar.Has(spell);
+    }
+
+    /// <summary>Sin este aviso, un pergamino repetido parecía que no se dejaba coger.</summary>
+    public string GetHint(Interactor who)
+    {
+        var bar = who != null ? who.GetComponent<SpellBar>() : null;
+        return spell != null && bar != null && bar.Has(spell) ? $"Ya conoces: {spell.displayName}" : null;
     }
 
     public void Interact(Interactor who) => GiveTo(who.GetComponent<SpellBar>());

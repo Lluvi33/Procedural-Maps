@@ -19,6 +19,8 @@ namespace ProcGen
         public GameObject doorPrefab;
         [Tooltip("Tapón para los huecos de puerta que no se usan.")]
         public GameObject plugPrefab;
+        [Tooltip("Tapón para las uniones anchas de pasillo (conector Large) que no se usan: pared de 4 m.")]
+        public GameObject largePlugPrefab;
         [Tooltip("Tapón para agujeros/escalas verticales sin usar (pivote en el conector, forward = hacia fuera). Opcional.")]
         public GameObject verticalPlugPrefab;
 

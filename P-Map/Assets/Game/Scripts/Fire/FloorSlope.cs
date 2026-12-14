@@ -63,7 +63,7 @@ public static class FloorSlope
         var pm = _b.CurrentLayout.modules[module];
         var cells = _b.Shapes[pm.def].cells;
         var cell = pm.cell + ProcGrid.Rotate(cells[rng.Range(cells.Length)], pm.rot);
-        var local = ProcGrid.CellToLocal(cell) + new Vector3(rng.Range(-120, 121) / 100f, 0f, rng.Range(-120, 121) / 100f);
+        var local = ProcGrid.CellToLocal(cell) + new Vector3(rng.Range(-20, 21) / 100f, 0f, rng.Range(-20, 21) / 100f);   // dentro de su celda de 0,5 m
         p = _b.transform.TransformPoint(local);
         Low[module] = p;
         return p;

@@ -2,7 +2,10 @@ using ProcGen;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-/// <summary>Muestra semilla/hash del mapa, antorchas y culling. F5 = mapa nuevo, F6 = repetir la misma semilla, F1 = ocultar.</summary>
+/// <summary>
+/// Muestra semilla/hash del mapa, antorchas y culling. F5 = mapa nuevo, F6 = repetir la misma semilla, F1 = ocultar,
+/// F7 = ir a una sala cuyo suelo se hunde entero (busca un mapa que la tenga) con un barril de pólvora en medio, para probarlo.
+/// </summary>
 [RequireComponent(typeof(MapBuilder))]
 public class MapDebugHud : MonoBehaviour
 {
@@ -81,6 +84,7 @@ public class MapDebugHud : MonoBehaviour
         if (kb.f5Key.wasPressedThisFrame) _builder.Generate(MapBuilder.NewSeed());
         if (kb.f6Key.wasPressedThisFrame) _builder.Generate(_builder.seed);
         if (kb.f1Key.wasPressedThisFrame) show = !show;
+        if (kb.f7Key.wasPressedThisFrame) GoToFragileFloor();
         if (_playerHealth != null && _playerHealth.IsDead && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame)) RevivePlayer();
     }
 
@@ -103,11 +107,100 @@ public class MapDebugHud : MonoBehaviour
             info += $"  ·  antorchas {lit}/{_placer.Torches.Count}";
         }
         if (_culling != null && _culling.isActiveAndEnabled && _culling.cullingEnabled) info += $"  ·  visibles {_culling.VisibleCount}";
+        var fragile = GetComponent<FragileFloorPlacer>();
+        if (fragile != null && fragile.Floors.Count > 0)
+        {
+            int whole = 0;
+            foreach (var f in fragile.Floors) if (f != null && !f.IsBroken) whole++;
+            info += $"  ·  suelos frágiles {whole}/{fragile.Floors.Count}";
+        }
         if (_playerHealth != null)
             info += _playerHealth.IsDead ? "  ·  MUERTO (Intro para levantarte)" : $"  ·  vida {Mathf.CeilToInt(_playerHealth.Current)}/{Mathf.CeilToInt(_playerHealth.max)}";
         Shadowed(new Rect(10, 10, 1200, 22), info);
-        Shadowed(new Rect(10, 30, 1200, 22), "Tab ver el mapa · F2 descubrirlo todo · F5 mapa nuevo · F6 repetir semilla · F1 ocultar · Esc soltar ratón");
+        Shadowed(new Rect(10, 30, 1200, 22), "Tab ver el mapa · F2 descubrirlo todo · F5 mapa nuevo · F6 repetir semilla · F7 ir a un suelo que se hunde · F1 ocultar · Esc soltar ratón");
         Shadowed(new Rect(10, 50, 1200, 22), "Clic izq. espada · E hechizo (rueda / 1-9 elegir)   |   Antorcha: clic der. alzar (contra una pared: marcar) · Q lanzar · G soltar · R guardar   |   F usar / abrir · mantén F agarrar (+ clic izq. lanzar)");
+    }
+
+    /// <summary>
+    /// Pruebas: lleva al jugador al borde de una sala cuyo suelo se hunde entero, con un barril de pólvora en medio
+    /// (acércale la antorcha y corre al borde o a una puerta). Si el mapa no tiene ninguna sin romper, busca una semilla que
+    /// la tenga (solo con datos) y la monta. Cada vez que se pulsa sin romperlo, pasa al siguiente suelo frágil del mapa.
+    /// </summary>
+    void GoToFragileFloor()
+    {
+        var placer = GetComponent<FragileFloorPlacer>();
+        var player = _builder.player;
+        if (placer == null || player == null) return;
+        var target = NextFragile(placer);
+        if (target == null && _builder.moduleSet != null)
+        {
+            var shapes = LayoutGenerator.BuildShapes(_builder.moduleSet, _builder.settings.corridorTag);
+            for (int i = 0; i < 400 && target == null; i++)
+            {
+                int s = MapBuilder.NewSeed();
+                var l = LayoutGenerator.Generate(shapes, _builder.settings, s, _builder.moduleSet.version, false);
+                if (!FragileFloorPlacer.Planned(l, placer.chance).Exists(k => l.links[k].fragile)) continue;
+                _builder.Generate(s);
+                target = NextFragile(placer);
+            }
+        }
+        if (target == null) { Debug.Log("[Suelo frágil] No he encontrado ningún mapa con suelo frágil (¿el mapa tiene un solo piso?)."); return; }
+        _lastFragile = target;
+
+        var host = target.transform.parent;
+        var r = target.Rects[0];
+        var center = target.transform.TransformPoint(new Vector3(r.center.x, 0f, r.center.y));
+        if (StandBeside(target, out var stand))
+        {
+            var fpc = player.GetComponent<FirstPersonController>();
+            if (fpc != null) fpc.Teleport(stand + Vector3.up * 0.05f);
+            else player.position = stand + Vector3.up * 0.05f;
+            var look = center - stand;
+            look.y = 0f;
+            player.rotation = Quaternion.LookRotation(look.normalized, Vector3.up);
+        }
+
+        // El barril de prueba, en medio de la losa.
+        var props = GetComponent<PropPlacer>();
+        var entry = props != null ? props.entries.Find(e => e.prefab != null && e.prefab.GetComponent<PowderBarrel>() != null) : null;
+        if (entry != null) Instantiate(entry.prefab, center + Vector3.up * 0.02f, Quaternion.identity, host);
+        Debug.Log($"[Suelo frágil] Semilla {_builder.seed}: estás junto al suelo frágil de {(host != null ? host.name : "?")} ({target.Area:0} m²). " +
+                  "Prende el barril con la antorcha y corre al borde o a una puerta.");
+    }
+
+    FragileFloor _lastFragile;
+
+    /// <summary>El suelo frágil sin romper más grande; si ya se está en él, el siguiente. Null si no hay ninguno grande.</summary>
+    FragileFloor NextFragile(FragileFloorPlacer placer)
+    {
+        var list = placer.Floors.FindAll(f => f != null && !f.IsBroken);
+        list.Sort((a, b) => a.Area != b.Area ? b.Area.CompareTo(a.Area) : a.Id.CompareTo(b.Id));
+        int last = list.IndexOf(_lastFragile);
+        if (last >= 0) return list[(last + 1) % list.Count];
+        return list.Count > 0 && list[0].Area > 20f ? list[0] : null;
+    }
+
+    /// <summary>Un sitio de suelo firme de su sala (no la losa) pegado a ella, donde quepa el jugador: cuanto más lejos del borde, mejor.</summary>
+    static bool StandBeside(FragileFloor f, out Vector3 stand)
+    {
+        var host = f.transform.parent;
+        var r = f.Rects[0];
+        foreach (float off in new[] { 1.5f, 1f, 0.6f, 0.3f, 0.2f })
+            foreach (float t in new[] { 0.5f, 0.25f, 0.75f, 0.05f, 0.95f })
+                for (int side = 0; side < 4; side++)
+                {
+                    float x = side == 0 ? r.xMin - off : side == 1 ? r.xMax + off : Mathf.Lerp(r.xMin, r.xMax, t);
+                    float z = side == 2 ? r.yMin - off : side == 3 ? r.yMax + off : Mathf.Lerp(r.yMin, r.yMax, t);
+                    var p = f.transform.TransformPoint(new Vector3(x, 1f, z));
+                    if (!Physics.Raycast(p, Vector3.down, out var hit, 2f, ~0, QueryTriggerInteraction.Ignore)) continue;
+                    if (host != null && !hit.collider.transform.IsChildOf(host)) continue;
+                    if (hit.collider.transform.IsChildOf(f.transform) || Mathf.Abs(hit.point.y - f.transform.position.y) > 0.05f) continue;
+                    if (Physics.CheckCapsule(hit.point + Vector3.up * 0.45f, hit.point + Vector3.up * 1.7f, 0.27f, ~0, QueryTriggerInteraction.Ignore)) continue;
+                    stand = hit.point;
+                    return true;
+                }
+        stand = default;
+        return false;
     }
 
     /// <summary>Al morir, aviso grande en el centro con la causa (siempre, aunque el HUD esté oculto).</summary>

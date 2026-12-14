@@ -18,7 +18,7 @@ public static class ProjectSetup
 {
     internal const string Root = "Assets/ProcGen";
     internal const string SetPath = Root + "/MS_Greybox.asset";
-    const string ScenePath = "Assets/Scenes/Tests Procedural Maps.unity";
+    internal const string ScenePath = "Assets/Scenes/Tests Procedural Maps.unity";
 
     const float H = 3.6f;      // altura libre (suelo a techo)
     const float T = 0.2f;      // grosor de pared
@@ -38,11 +38,13 @@ public static class ProjectSetup
     {
         CreateContent();
         HoleSetup.CreateModules();          // sala con agujero (solo si no existe)
+        HoleVariantsSetup.CreateModules();  // y sus 3 variantes (solo si no existen)
         HazardSetup.CreatePatches(false);   // antes que el brasero, que usa las brasas
         TorchSetup.CreateParts(false);
         DoorSetup.CreateParts(false);
         HazardSetup.CreateParts(false);
         LootSetup.CreateParts(false);
+        FragileFloorSetup.CreateParts(false);
         SetupScene();
         Debug.Log("[Setup] Listo. Abre 'Tests Procedural Maps' y dale a Play.");
     }
@@ -63,15 +65,18 @@ public static class ProjectSetup
             bool rebuildParts = System.Environment.GetCommandLineArgs().Contains("-rebuildParts");
             CreateContent();
             HoleSetup.CreateModules();                  // sala con agujero (solo si no existe)
+            HoleVariantsSetup.CreateModules();          // y sus 3 variantes (solo si no existen)
             HazardSetup.CreatePatches(rebuildParts);   // antes que el brasero, que usa las brasas
             TorchSetup.CreateParts(rebuildParts);
             DoorSetup.CreateParts(rebuildParts);
             HazardSetup.CreateParts(rebuildParts);
             LootSetup.CreateParts(rebuildParts);
+            FragileFloorSetup.CreateParts(rebuildParts);
             SetupScene();
             ok = RunSeedTest(300) & RunRoomCountTest(100) & MultiFloorTest.Run(300) & TestBuildInScene() & TorchSetup.TestInScene(ScenePath)
                  & DoorSetup.TestInScene(ScenePath) & HazardSetup.TestInScene(ScenePath) & MapSetup.TestInScene(ScenePath)
-                 & StairsSetup.TestInScene(ScenePath) & PlayerSetup.TestInScene(ScenePath) & LootSetup.TestInScene(ScenePath) & HoleSetup.TestInScene(ScenePath);
+                 & StairsSetup.TestInScene(ScenePath) & PlayerSetup.TestInScene(ScenePath) & LootSetup.TestInScene(ScenePath) & HoleSetup.TestInScene(ScenePath)
+                 & HoleVariantsSetup.TestInScene(ScenePath) & FragileFloorSetup.TestInScene(ScenePath);
         }
         catch (System.Exception e) { Debug.LogException(e); ok = false; }
         Debug.Log(ok ? "[Setup] BATCH OK" : "[Setup] BATCH FALLÓ");
@@ -382,6 +387,7 @@ public static class ProjectSetup
         HazardSetup.SetupScene(builder);
         LootSetup.SetupScene(builder);
         MapSetup.SetupScene(builder);
+        FragileFloorSetup.SetupScene(builder);
 
         if (newScene)
         {
@@ -511,12 +517,13 @@ public static class ProjectSetup
         builder.Generate(12345);
         var l = builder.CurrentLayout;
         int doors = builder.MapRoot.GetComponentsInChildren<Transform>().Count(t => t.name.StartsWith("Door_"));
+        int flatLinks = l.links.Count(k => !builder.Instances[k.moduleA].GetConnectors()[k.connA].IsVertical);   // los agujeros no llevan puerta
         int plugs = builder.MapRoot.GetComponentsInChildren<Transform>().Count(t => t.name.StartsWith("Plug_"));
         var tri = NavMesh.CalculateTriangulation();
         var spawn = builder.GetSpawnPoint();
         bool onMesh = spawn != null && NavMesh.SamplePosition(spawn.position, out _, 0.6f, NavMesh.AllAreas);
 
-        bool ok = builder.Instances.Count == l.modules.Count && doors == l.links.Count && plugs == l.plugs.Count
+        bool ok = builder.Instances.Count == l.modules.Count && doors == flatLinks && plugs == l.plugs.Count
                   && tri.vertices.Length > 0 && onMesh;
         string msg = $"[Test] Escena: {builder.Instances.Count} módulos, {doors} puertas, {plugs} tapones, " +
                      $"NavMesh {tri.vertices.Length} vértices, spawn en NavMesh: {onMesh}, jugador en {builder.player.position}";
@@ -951,7 +958,7 @@ public static class ProjectSetup
         Debug.Log("[Setup] Capturas guardadas en " + dir);
     }
 
-    static void Render(Camera cam, string path, int w, int h)
+    internal static void Render(Camera cam, string path, int w, int h)
     {
         // Fuera de Play las llamas no se actualizan solas: coloca su luz (apartada de las paredes) antes de la foto.
         foreach (var f in Object.FindObjectsByType<TorchFlame>(FindObjectsSortMode.None)) f.PlaceLight();

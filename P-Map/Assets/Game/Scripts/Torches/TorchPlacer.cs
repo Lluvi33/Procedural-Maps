@@ -122,18 +122,12 @@ public class TorchPlacer : MonoBehaviour
     }
 
     /// <summary>Braseros siempre encendidos en salas al azar (otro flujo de la semilla). Son fijos: parte del mapa.</summary>
-    /// <summary>¿Está a menos de 'radius' (en horizontal) de un agujero del techo (DropLanding) del módulo?</summary>
-    static bool UnderHole(Module inst, Vector3 p, float radius)
-    {
-        foreach (var c in inst.GetConnectors())
-        {
-            if (c == null || c.type != ConnectorType.DropLanding) continue;
-            Vector3 d = c.transform.position - p;
-            d.y = 0f;
-            if (d.sqrMagnitude < radius * radius) return true;
-        }
-        return false;
-    }
+    /// <summary>
+    /// ¿Está debajo de un agujero del techo (a menos de 'radius' del DropLanding, o dentro de sus HoleArea con margen)
+    /// o al borde de un agujero del suelo marcado con HoleArea?
+    /// </summary>
+    static bool UnderHole(Module inst, Vector3 p, float radius) =>
+        HoleArea.UnderCeilingHole(inst, p, 0.6f, radius) || HoleArea.OverFloorHole(inst, p, 0.5f);
 
     void PlaceBraziers(MapBuilder b)
     {

@@ -17,6 +17,7 @@ namespace ProcGen
     {
         public int moduleA, connA, moduleB, connB;   // conn = índice en Module.GetConnectors()
         public bool oneWay;                          // true = solo se puede ir de A a B (A tiene el DropDown)
+        public bool fragile;                         // el agujero de A es de los que empiezan siempre tapados (Connector.fragileFloor)
     }
 
     [Serializable]

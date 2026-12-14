@@ -216,12 +216,14 @@ public class PropPlacer : MonoBehaviour
             found = Fits(entry, inst, Zones(b, module), ref pos, ref rot, b.MapRoot);
         }
         if (!found) return;
+        // La rejilla de paso se hace antes de poner el objeto: si no, el primero de cada módulo contaría como parte de la sala.
+        bool blocks = Blocks(entry.prefab);
+        var walk = blocks ? Walk(b, module) : null;
         var go = Instantiate(entry.prefab, pos + Vector3.up * 0.01f, rot, inst.transform);
         Physics.SyncTransforms();
-        if (Blocks(entry.prefab))
+        if (blocks)
         {
             // Que no cierre el paso entre las puertas (ni al spawn, ni a donde se cae por un agujero) y que se pueda llegar a él.
-            var walk = Walk(b, module);
             if (walk == null || !walk.Accept(go))
             {
                 DestroyImmediate(go);
@@ -301,18 +303,14 @@ public class PropPlacer : MonoBehaviour
 
     static readonly Collider[] Hits = new Collider[32];
 
-    /// <summary>Nada justo debajo de un agujero del techo (DropLanding): ahí cae quien baja por él.</summary>
+    /// <summary>
+    /// Nada justo debajo de un agujero del techo (ahí cae quien baja por él) ni al borde de un agujero del suelo
+    /// (se caería dentro). Encima de un suelo frágil sí, entero dentro de él: al hundirse cae con el suelo. Los agujeros grandes llevan HoleArea; el pequeño de Room_Hole, un radio alrededor del conector.
+    /// </summary>
     static bool UnderHole(Entry entry, Module inst, Vector3 pos)
     {
-        float r = 1.4f + (entry.clearBox.x > 0f ? new Vector2(entry.clearBox.x, entry.clearBox.z).magnitude : entry.clearRadius);
-        foreach (var c in inst.GetConnectors())
-        {
-            if (c == null || c.type != ProcGen.ConnectorType.DropLanding) continue;
-            Vector3 d = c.transform.position - pos;
-            d.y = 0f;
-            if (d.sqrMagnitude < r * r) return true;
-        }
-        return false;
+        float size = Footprint(entry);
+        return HoleArea.UnderCeilingHole(inst, pos, size + 0.5f, 1.4f + size) || HoleArea.OverFloorHole(inst, pos, size + 0.1f);
     }
 
     /// <summary>Muebles anchos (clearBox): suelo del módulo bajo las cuatro esquinas, a la misma altura (no al borde de un agujero).</summary>

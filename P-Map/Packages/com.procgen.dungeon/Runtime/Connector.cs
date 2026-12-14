@@ -22,6 +22,15 @@ namespace ProcGen
         [Tooltip("Tags obligatorios en el vecino (p. ej. 'Corridor_X'). Vacío = sin requisito.")]
         public string[] requiredTags = new string[0];
 
+        [Tooltip("Agujeros grandes (DropDown / DropLanding): la sala de aterrizaje va con el mismo giro que la del agujero, " +
+                 "así su techo abierto queda justo debajo (las dos con las mismas celdas y el agujero en la misma celda). " +
+                 "En un DropLanding, además, la sala solo sale debajo de su agujero: nunca sola, porque su techo abierto no tiene tapa.")]
+        public bool alignLanding;
+
+        [Tooltip("Solo en un DropDown: el agujero empieza siempre tapado con un suelo frágil (la sala entera se hunde con una explosión). " +
+                 "En los demás agujeros lo decide la probabilidad del FragileFloorPlacer.")]
+        public bool fragileFloor;
+
         public bool IsVertical =>
             type == ConnectorType.DropDown || type == ConnectorType.DropLanding || type == ConnectorType.Ladder;
 

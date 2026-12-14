@@ -169,6 +169,25 @@ public class TorchMarks : MonoBehaviour
         _root = null;
     }
 
+    /// <summary>Borra las marcas de la zona 'where' (un suelo que se ha hundido). Un trazo que sale de ella se queda con lo de fuera.</summary>
+    public void Erase(System.Func<Vector3, bool> where)
+    {
+        foreach (var s in _strokes.ToArray())
+        {
+            if (!s.Points.Exists(p => where(p))) continue;
+            s.Finished = true;   // el que se esté dibujando se corta aquí
+            Remove(s);
+            Stroke run = null;
+            for (int i = 0; i < s.Count; i++)
+            {
+                if (where(s.Points[i])) { End(run); run = null; continue; }
+                if (run == null) run = Begin(s.Owner);
+                Add(run, s.Points[i], s.Normals[i]);
+            }
+            End(run);
+        }
+    }
+
     void Remove(Stroke s)
     {
         if (!_strokes.Remove(s)) return;

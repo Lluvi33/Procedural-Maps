@@ -8,6 +8,12 @@ using UnityEngine;
 public static class Hazards
 {
     static readonly Collider[] Overlap = new Collider[128];
+
+    /// <summary>
+    /// Se lanza en cada explosión, después de dañar y empujar (centro, radio, daño, fuerza, origen).
+    /// Lo usan los suelos frágiles (FragileFloor); vale para efectos futuros (polvo, sonido, red...).
+    /// </summary>
+    public static event System.Action<Vector3, float, float, float, GameObject> Exploded;
     static readonly HashSet<Object> Done = new HashSet<Object>();
 
     /// <summary>Daña la Health del objeto del collider (si tiene) y le aplica el empuje. Devuelve la Health dañada.</summary>
@@ -68,6 +74,7 @@ public static class Hazards
         }
         Done.Clear();
         FireSystem.Burst(center, fireRadius);
+        Exploded?.Invoke(center, radius, damage, force, source);
         return hurt;
     }
 }

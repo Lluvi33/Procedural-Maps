@@ -41,6 +41,12 @@ namespace ProcGen
         /// <summary>Se lanza al terminar de construir el mapa (aquí se enganchan antorchas, culling, red...).</summary>
         public event Action<MapBuilder> Generated;
 
+        /// <summary>
+        /// Se lanza con las salas, marcos y tapones montados, antes del NavMesh y de Generated. Para lo que forma parte de la
+        /// estructura: los suelos frágiles tapan agujeros, y lo demás (NavMesh, antorchas, objetos) los ve como suelo.
+        /// </summary>
+        public event Action<MapBuilder> Built;
+
         void Start()
         {
             if (!generateOnStart) return;
@@ -63,7 +69,7 @@ namespace ProcGen
             CurrentLayout = LayoutGenerator.Generate(Shapes, settings, seed, moduleSet.version);
             CurrentHash = CurrentLayout.ComputeHash(defs);
             CurrentPopulation = Populator.Plan(CurrentLayout, Shapes, population);
-            Build(CurrentLayout, defs);
+            Build(CurrentLayout, defs, structureOnly);
             PlacePlayer();
 
             Debug.Log($"[ProcGen] Mapa generado. Semilla {seed}, versión {CurrentLayout.version}, " +
@@ -89,7 +95,7 @@ namespace ProcGen
             MapRoot = null;
         }
 
-        void Build(Layout layout, List<ModuleDefinition> defs)
+        void Build(Layout layout, List<ModuleDefinition> defs, bool structureOnly)
         {
             MapRoot = new GameObject("Map").transform;
             MapRoot.SetParent(transform, false);
@@ -124,6 +130,8 @@ namespace ProcGen
                 var plug = Instantiate(prefab, con.transform.position, con.transform.rotation, Instances[p.module].transform);
                 plug.name = $"Plug_{con.name}";
             }
+
+            if (!structureOnly) Built?.Invoke(this);
 
             if (buildNavMesh)
             {

@@ -887,6 +887,7 @@ public static class TorchSetup
         int maxPoints = marks.maxPoints, maxStroke = marks.maxStrokePoints;
         var oldViewer = culling.viewer;
         float oldDistance = culling.viewDistance;
+        float oldFogStart = RenderSettings.fogStartDistance, oldFogEnd = RenderSettings.fogEndDistance; // Rebuild pone la niebla a 4 m: que no se guarde en la escena
         string summary = "";
         try
         {
@@ -1090,6 +1091,8 @@ public static class TorchSetup
             marks.maxStrokePoints = maxStroke;
             culling.viewer = oldViewer;
             culling.viewDistance = oldDistance;
+            RenderSettings.fogStartDistance = oldFogStart;
+            RenderSettings.fogEndDistance = oldFogEnd;
             marks.Clear();
             foreach (var go in temp) if (go != null) Object.DestroyImmediate(go);
         }

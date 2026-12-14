@@ -72,6 +72,8 @@ namespace ProcGen
         public Vector3Int owner, dir;
         public ConnectorType type;
         public string[] allowedTags, requiredTags;
+        public bool alignLanding;   // agujero grande: aterrizaje con el mismo giro (ver Connector.alignLanding)
+        public bool fragileFloor;   // agujero que empieza siempre tapado (ver Connector.fragileFloor)
     }
 
     /// <summary>
@@ -100,6 +102,8 @@ namespace ProcGen
                             type = cons[i].type,
                             allowedTags = cons[i].allowedTags ?? new string[0],
                             requiredTags = cons[i].requiredTags ?? new string[0],
+                            alignLanding = cons[i].alignLanding,
+                            fragileFloor = cons[i].fragileFloor,
                         };
                     var slots = def.prefab.GetSlots();
                     shape.slots = new ShapeSlot[slots.Length];
@@ -246,13 +250,17 @@ namespace ProcGen
                 int maxModules = _s.targetRooms > 0 ? 50 + _s.targetRooms * 20 : _s.targetModules;
                 // Salas con agujero: se ponen al final, cuando ya existe el piso de abajo (ver HolePass). Con número fijo de
                 // habitaciones se les guarda sitio (sala + aterrizaje por piso) y lo que no se use se crece después.
-                var holeShapes = HoleShapes();
-                int reserve = _s.targetRooms > 0 && holeShapes.Count > 0 ? Mathf.Min(2 * (_s.floors - 1), _s.targetRooms / 4) : 0;
+                // Dos grupos: suelos que se hunden enteros (primero: son los más grandes) y agujeros a la vista.
+                var fragileShapes = HoleShapes(true);
+                var holeShapes = HoleShapes(false);
+                int groups = (fragileShapes.Count > 0 ? 1 : 0) + (holeShapes.Count > 0 ? 1 : 0);
+                int reserve = _s.targetRooms > 0 ? Mathf.Min(2 * groups * (_s.floors - 1), _s.targetRooms / 4) : 0;
                 Grow(rng, maxModules, _s.targetRooms - reserve);
-                if (holeShapes.Count > 0)
+                if (groups > 0)
                 {
                     _holePass = true;
-                    HolePass(holeShapes, rng);
+                    if (fragileShapes.Count > 0) HolePass(fragileShapes, rng, true);
+                    if (holeShapes.Count > 0) HolePass(holeShapes, rng, false);
                     _holePass = false;
                     if (reserve > 0) Grow(rng, maxModules, _s.targetRooms);
                 }
@@ -273,13 +281,14 @@ namespace ProcGen
                 }
             }
 
-            /// <summary>Formas con un solo agujero que pueden salir (con más de un piso).</summary>
-            List<int> HoleShapes()
+            /// <summary>Formas con un solo agujero que pueden salir (con más de un piso): con suelo frágil siempre, o las demás.</summary>
+            List<int> HoleShapes(bool fragile)
             {
                 var list = new List<int>();
                 if (!_multiFloor) return list;
                 for (int i = 0; i < _shapes.Count; i++)
-                    if (_shapes[i].def.weight > 0f && CountDropDowns(_shapes[i]) == 1 && _floorsTall[i] <= _s.floors) list.Add(i);
+                    if (_shapes[i].def.weight > 0f && CountDropDowns(_shapes[i]) == 1 && _floorsTall[i] <= _s.floors
+                        && HasFragileFloor(_shapes[i]) == fragile) list.Add(i);
                 return list;
             }
 
@@ -288,37 +297,53 @@ namespace ProcGen
             /// de ese piso donde quepa, con su sala de aterrizaje debajo pegada por una puerta a algo del piso de abajo (FindLanding).
             /// Así hay muchos más sitios que mientras crece, cuando el piso de abajo aún está vacío.
             /// </summary>
-            void HolePass(List<int> holeShapes, PcgRandom rng)
+            /// <param name="tryAll">Si la sala sorteada no cabe, prueba con las demás (una como mucho por piso).</param>
+            void HolePass(List<int> holeShapes, PcgRandom rng, bool tryAll)
             {
                 var spots = new List<(int m, int c)>();
+                var left = new List<int>();
                 for (int y = _s.floors - 1; y >= 1; y--)
                 {
-                    int hs = holeShapes[rng.Range(holeShapes.Count)];
-                    var def = _shapes[hs].def;
-                    if (rng.Range(1000) >= Mathf.RoundToInt(Mathf.Min(1f, def.weight) * 1000f)) continue;
-                    if (def.maxCount >= 0 && _counts[hs] >= def.maxCount) continue;
-                    if (_s.targetRooms > 0 && Rooms + 2 > _s.targetRooms) return;
-                    spots.Clear();
-                    for (int m = 0; m < _placed.Count; m++)
+                    left.Clear();
+                    left.AddRange(holeShapes);
+                    while (left.Count > 0)
                     {
-                        if (_placed[m].removed) continue;
-                        var conns = _shapes[_placed[m].shape].connectors;
-                        for (int c = 0; c < conns.Length; c++)
-                        {
-                            if (_placed[m].linkModule[c] >= 0) continue;
-                            if (conns[c].type == ConnectorType.DropDown || conns[c].type == ConnectorType.DropLanding) continue;
-                            var a = WorldOwner(m, c);
-                            if (a.y != y || _occupied.Contains(a + WorldDir(m, c))) continue;
-                            spots.Add((m, c));
-                        }
-                    }
-                    int k0 = spots.Count > 0 ? rng.Range(spots.Count) : 0;
-                    for (int k = 0; k < spots.Count; k++)
-                    {
-                        var (m, c) = spots[(k0 + k) % spots.Count];
-                        if (TryShape(m, c, hs, rng)) break;
+                        int pick = rng.Range(left.Count);
+                        int hs = left[pick];
+                        left.RemoveAt(pick);
+                        if (_s.targetRooms > 0 && Rooms + 2 > _s.targetRooms) return;
+                        if (PlaceHole(hs, y, spots, rng) || !tryAll) break;
                     }
                 }
+            }
+
+            /// <summary>Intenta poner la sala con agujero 'hs' en el piso y (con probabilidad = su peso).</summary>
+            bool PlaceHole(int hs, int y, List<(int m, int c)> spots, PcgRandom rng)
+            {
+                var def = _shapes[hs].def;
+                if (rng.Range(1000) >= Mathf.RoundToInt(Mathf.Min(1f, def.weight) * 1000f)) return false;
+                if (def.maxCount >= 0 && _counts[hs] >= def.maxCount) return false;
+                spots.Clear();
+                for (int m = 0; m < _placed.Count; m++)
+                {
+                    if (_placed[m].removed) continue;
+                    var conns = _shapes[_placed[m].shape].connectors;
+                    for (int c = 0; c < conns.Length; c++)
+                    {
+                        if (_placed[m].linkModule[c] >= 0) continue;
+                        if (conns[c].type == ConnectorType.DropDown || conns[c].type == ConnectorType.DropLanding) continue;
+                        var a = WorldOwner(m, c);
+                        if (a.y != y || _occupied.Contains(a + WorldDir(m, c))) continue;
+                        spots.Add((m, c));
+                    }
+                }
+                int k0 = spots.Count > 0 ? rng.Range(spots.Count) : 0;
+                for (int k = 0; k < spots.Count; k++)
+                {
+                    var (m, c) = spots[(k0 + k) % spots.Count];
+                    if (TryShape(m, c, hs, rng)) return true;
+                }
+                return false;
             }
 
             // ---------- colocación ----------
@@ -400,6 +425,7 @@ namespace ProcGen
                     else if (_shapes[i].isCorridor) w = w * _s.corridorPercent / 100;
                     if (w <= 0 || _shapes[i].connectors.Length == 0) continue;
                     if (_floorsTall[i] > _s.floors) continue;   // con un solo piso, las escaleras ni se sortean: no cambian los mapas
+                    if (LandingOnly(_shapes[i])) continue;      // sala de aterrizaje de un agujero grande: solo con su agujero
                     if (def.maxCount >= 0 && _counts[i] >= def.maxCount) continue;
                     cand.Add(i);
                     weights.Add(w);
@@ -456,7 +482,16 @@ namespace ProcGen
                         {
                             int li = Place(landing.shape, landing.pos, landing.rot);
                             Link(idx, landing.holeConn, li, landing.conn);
-                            Link(li, landing.doorConn, landing.neighbor, landing.neighborConn);
+                            int last = li, lastConn = landing.doorConn;
+                            if (landing.bridge)
+                                foreach (var b in _bridge)
+                                {
+                                    int bi = Place(b.shape, b.pos, b.rot);
+                                    Link(last, lastConn, bi, b.connIn);
+                                    last = bi;
+                                    lastConn = b.connOut;
+                                }
+                            Link(last, lastConn, landing.neighbor, landing.neighborConn);
                         }
                         return true;
                     }
@@ -587,6 +622,23 @@ namespace ProcGen
             {
                 public int shape, rot, conn, holeConn, doorConn, neighbor, neighborConn;
                 public Vector3Int pos;
+                public bool bridge;   // entre la sala de abajo y lo ya puesto van los pasillos de _bridge (si no da directamente a nada)
+            }
+
+            struct BridgePart
+            {
+                public int shape, rot, connIn, connOut;
+                public Vector3Int pos;
+            }
+
+            const int MaxBridge = 3;   // pasillos como mucho entre la sala de aterrizaje y lo ya puesto
+            readonly List<BridgePart> _bridge = new List<BridgePart>();
+            readonly HashSet<Vector3Int> _bridgeCells = new HashSet<Vector3Int>();   // lo que se va a colocar a la vez
+
+            static bool HasFragileFloor(ModuleShape shape)
+            {
+                foreach (var c in shape.connectors) if (c.type == ConnectorType.DropDown && c.fragileFloor) return true;
+                return false;
             }
 
             static bool HasDropDown(ModuleShape shape)
@@ -597,7 +649,8 @@ namespace ProcGen
 
             /// <summary>
             /// Para una sala con agujero que se pondría en (pos, rot): una sala con DropLanding que quepa justo debajo del agujero
-            /// y tenga una puerta enfrentada a un hueco libre de un módulo ya puesto. Una sola sala con agujero por agujero (el primero).
+            /// y tenga una puerta enfrentada a un hueco libre de un módulo ya puesto o, si no hay ninguna, que se una con unos
+            /// pocos pasillos de por medio (hasta MaxBridge; cuantos menos, mejor). Una sola sala con agujero por agujero (el primero).
             /// </summary>
             bool FindLanding(int holeShape, Vector3Int pos, int rot, PcgRandom rng, out Landing best)
             {
@@ -612,6 +665,9 @@ namespace ProcGen
                 foreach (var cell in hs.cells) holeCells.Add(pos + ProcGrid.Rotate(cell, rot));
 
                 int n = _shapes.Count, s0 = rng.Range(n), r0 = rng.Range(4);
+                var lcells = new HashSet<Vector3Int>();
+                // Pasillos de por medio (0: puerta con puerta). Al crecer no se añaden: saldrían demasiados agujeros; de que haya se ocupa HolePass.
+                for (int pass = 0; pass <= (_holePass ? MaxBridge : 0); pass++)
                 for (int ks = 0; ks < n; ks++)
                 {
                     int si = (s0 + ks) % n;
@@ -620,14 +676,20 @@ namespace ProcGen
                     for (int ci = 0; ci < shape.connectors.Length; ci++)
                     {
                         if (shape.connectors[ci].type != ConnectorType.DropLanding) continue;
+                        // Cada agujero con su sala de aterrizaje (tags de los dos conectores).
+                        if (!TagsOk(hs.connectors[hk], shape.def) || !TagsOk(shape.connectors[ci], hs.def)) continue;
+                        bool align = hs.connectors[hk].alignLanding || shape.connectors[ci].alignLanding;
                         for (int kr = 0; kr < 4; kr++)
                         {
                             int r = (r0 + kr) % 4;
                             if (ProcGrid.Rotate(shape.connectors[ci].dir, r) != -d) continue;
+                            if (align && r != rot) continue;   // agujero grande: su techo abierto justo debajo
                             var lpos = a + d - ProcGrid.Rotate(shape.connectors[ci].owner, r);
                             if (!Fits(si, lpos, r, true)) continue;
                             bool overlap = false;
-                            foreach (var cell in shape.cells) if (holeCells.Contains(lpos + ProcGrid.Rotate(cell, r))) overlap = true;
+                            lcells.Clear();
+                            foreach (var cell in shape.cells) lcells.Add(lpos + ProcGrid.Rotate(cell, r));
+                            foreach (var cell in lcells) if (holeCells.Contains(cell)) overlap = true;
                             if (overlap) continue;
                             if (hs.def.HasAnyTag(shape.def.forbiddenNeighborTags) || shape.def.HasAnyTag(hs.def.forbiddenNeighborTags)) continue;
                             // Una puerta de la sala de abajo enfrentada a un hueco libre de algo ya puesto.
@@ -637,22 +699,98 @@ namespace ProcGen
                                 if (sc.type == ConnectorType.DropLanding || sc.type == ConnectorType.DropDown) continue;
                                 var w = lpos + ProcGrid.Rotate(sc.owner, r);
                                 var wd = ProcGrid.Rotate(sc.dir, r);
-                                if (!_cellOwner.TryGetValue(w + wd, out int other)) continue;
-                                var os = _shapes[_placed[other].shape];
-                                for (int oc = 0; oc < os.connectors.Length; oc++)
+                                if (pass > 0)
                                 {
-                                    if (_placed[other].linkModule[oc] >= 0) continue;
-                                    if (WorldOwner(other, oc) != w + wd || WorldDir(other, oc) != -wd) continue;
-                                    if (!Connector.AreCompatible(sc.type, os.connectors[oc].type)) continue;
-                                    if (!TagsOk(sc, os.def) || !TagsOk(os.connectors[oc], shape.def)) continue;
-                                    if (shape.def.HasAnyTag(os.def.forbiddenNeighborTags) || os.def.HasAnyTag(shape.def.forbiddenNeighborTags)) continue;
-                                    best = new Landing { shape = si, pos = lpos, rot = r, conn = ci, holeConn = hk, doorConn = dc, neighbor = other, neighborConn = oc };
+                                    if (_occupied.Contains(w + wd)) continue;
+                                    _bridge.Clear();
+                                    _bridgeCells.Clear();
+                                    _bridgeCells.UnionWith(lcells);
+                                    _bridgeCells.UnionWith(holeCells);
+                                    if (!FindBridge(shape.def, sc, w + wd, wd, pass, ref best)) continue;
+                                    best.shape = si; best.pos = lpos; best.rot = r; best.conn = ci; best.holeConn = hk; best.doorConn = dc;
+                                    best.bridge = true;
                                     return true;
                                 }
+                                if (!FreeConnector(shape.def, sc, w + wd, wd, ref best)) continue;
+                                best.shape = si; best.pos = lpos; best.rot = r; best.conn = ci; best.holeConn = hk; best.doorConn = dc;
+                                return true;
                             }
                         }
                     }
                 }
+                return false;
+            }
+
+            /// <summary>
+            /// Camino de 'depth' pasillos (rectos o en L) desde la puerta 'sc' de 'from', que da a la celda 'at' hacia 'wd', hasta un
+            /// hueco libre de algo ya puesto. Lo deja en _bridge. No puede pisar lo que se va a colocar a la vez (_bridgeCells).
+            /// </summary>
+            bool FindBridge(ModuleDefinition from, ShapeConnector sc, Vector3Int at, Vector3Int wd, int depth, ref Landing best)
+            {
+                for (int bi = 0; bi < _shapes.Count; bi++)
+                {
+                    var bs = _shapes[bi];
+                    if (!bs.isCorridor || _floorsTall[bi] != 1 || bs.connectors.Length != 2 || bs.def.weight <= 0f) continue;
+                    if (bs.def.maxCount >= 0 || bs.def.minDistanceSameType > 1) continue;   // pasillos con reglas propias: no se fuerzan
+                    if (bs.def.HasAnyTag(from.forbiddenNeighborTags) || from.HasAnyTag(bs.def.forbiddenNeighborTags)) continue;
+                    for (int ic = 0; ic < 2; ic++)
+                    {
+                        ShapeConnector inc = bs.connectors[ic], outc = bs.connectors[1 - ic];
+                        if (inc.dir.y != 0 || outc.dir.y != 0 || !Connector.AreCompatible(sc.type, inc.type)) continue;
+                        if (!TagsOk(sc, bs.def) || !TagsOk(inc, from)) continue;
+                        for (int r = 0; r < 4; r++)
+                        {
+                            if (ProcGrid.Rotate(inc.dir, r) != -wd) continue;
+                            var pos = at - ProcGrid.Rotate(inc.owner, r);
+                            if (!Fits(bi, pos, r, true)) continue;
+                            bool overlap = false;
+                            foreach (var cell in bs.cells) if (_bridgeCells.Contains(pos + ProcGrid.Rotate(cell, r))) overlap = true;
+                            if (overlap) continue;
+                            var od = ProcGrid.Rotate(outc.dir, r);
+                            var target = pos + ProcGrid.Rotate(outc.owner, r) + od;
+                            bool found;
+                            _bridge.Add(new BridgePart { shape = bi, pos = pos, rot = r, connIn = ic, connOut = 1 - ic });
+                            if (depth > 1)
+                            {
+                                if (_occupied.Contains(target)) found = false;
+                                else
+                                {
+                                    foreach (var cell in bs.cells) _bridgeCells.Add(pos + ProcGrid.Rotate(cell, r));
+                                    found = FindBridge(bs.def, outc, target, od, depth - 1, ref best);
+                                    foreach (var cell in bs.cells) _bridgeCells.Remove(pos + ProcGrid.Rotate(cell, r));
+                                }
+                            }
+                            else found = FreeConnector(bs.def, outc, target, od, ref best);
+                            if (found) return true;
+                            _bridge.RemoveAt(_bridge.Count - 1);
+                        }
+                    }
+                }
+                return false;
+            }
+
+            /// <summary>¿Hay en la celda 'target' un módulo ya puesto con un hueco libre enfrentado a 'sc' (que mira hacia 'dir')?</summary>
+            bool FreeConnector(ModuleDefinition from, ShapeConnector sc, Vector3Int target, Vector3Int dir, ref Landing best)
+            {
+                if (!_cellOwner.TryGetValue(target, out int other)) return false;
+                var os = _shapes[_placed[other].shape];
+                if (from.HasAnyTag(os.def.forbiddenNeighborTags) || os.def.HasAnyTag(from.forbiddenNeighborTags)) return false;
+                for (int nc = 0; nc < os.connectors.Length; nc++)
+                {
+                    if (_placed[other].linkModule[nc] >= 0) continue;
+                    if (WorldOwner(other, nc) != target || WorldDir(other, nc) != -dir) continue;
+                    if (!Connector.AreCompatible(sc.type, os.connectors[nc].type)) continue;
+                    if (!TagsOk(sc, os.def) || !TagsOk(os.connectors[nc], from)) continue;
+                    best = new Landing { neighbor = other, neighborConn = nc };
+                    return true;
+                }
+                return false;
+            }
+
+            /// <summary>Sala de aterrizaje de un agujero grande: solo sale debajo de él (FindLanding), nunca al crecer.</summary>
+            static bool LandingOnly(ModuleShape shape)
+            {
+                foreach (var c in shape.connectors) if (c.type == ConnectorType.DropLanding && c.alignLanding) return true;
                 return false;
             }
 
@@ -746,6 +884,7 @@ namespace ProcGen
                             var link = new ModuleLink { moduleA = remap[m], connA = c, moduleB = remap[nb], connB = p.linkConn[c], oneWay = aCan != bCan };
                             if (!aCan)   // sentido único: A es siempre el lado desde el que se cae
                                 link = new ModuleLink { moduleA = link.moduleB, connA = link.connB, moduleB = link.moduleA, connB = link.connA, oneWay = true };
+                            link.fragile = link.oneWay && _shapes[_placed[aCan ? m : nb].shape].connectors[link.connA].fragileFloor;
                             layout.links.Add(link);
                         }
                     }

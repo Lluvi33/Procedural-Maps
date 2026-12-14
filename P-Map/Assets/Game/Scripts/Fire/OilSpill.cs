@@ -348,6 +348,25 @@ public class OilSpill : MonoBehaviour, IPlacedProp
         RebuildMesh();
     }
 
+    /// <summary>Quita el aceite de la zona 'where' (puntos del suelo): se ha quedado sin suelo debajo. Ahí ya no puede volver a correr.</summary>
+    public void Remove(Func<Vector3, bool> where)
+    {
+        if (_n == 0) return;
+        bool any = false;
+        for (int i = 0; i < _state.Length; i++)
+        {
+            if (!where(new Vector3((_ix0 + i % _n + 0.5f) * cellSize, _baseY, (_iz0 + i / _n + 0.5f) * cellSize))) continue;
+            any = true;
+            _flag[i] = 2;
+            if (_state[i] != Oil && _state[i] != Burning) continue;
+            _state[i] = Burnt;
+            _burnt++;
+        }
+        if (!any) return;
+        _dirty = true;
+        RebuildMesh();
+    }
+
     void Finish()
     {
         ComputeDepth();
@@ -369,7 +388,7 @@ public class OilSpill : MonoBehaviour, IPlacedProp
         while (_vol >= cost && _front.Count > 0)
         {
             int i = _front.Pop(out _);
-            if (_state[i] != Dry) continue;
+            if (_state[i] != Dry || _flag[i] == 2) continue;
             Wet(i, true);
         }
     }

@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c192960c6a3697142bdb2757e640d665, type: 3}
   m_Name: MS_Greybox
   m_EditorClassIdentifier: ProcGen.Runtime::ProcGen.ModuleSet
-  version: 4
+  version: 6
   startModule: {fileID: 11400000, guid: f1cd5c28011fe004e8aa8412e83a081b, type: 2}
   modules:
   - {fileID: 11400000, guid: 1b6494579ebea0945a71935809514852, type: 2}
@@ -28,6 +28,18 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 1644b42be96ac364ab5083568e471209, type: 2}
   - {fileID: 11400000, guid: e5f0bf73fefe5d7449763cf44ce25a3c, type: 2}
   - {fileID: 11400000, guid: 8351901e4fb22174e841c3e93ca5dd10, type: 2}
+  - {fileID: 11400000, guid: a80f0a35c572960439a4a855d36dc497, type: 2}
+  - {fileID: 11400000, guid: e3892f67e3a20b14ab7b115f5c4f8a89, type: 2}
+  - {fileID: 11400000, guid: 6edd6e7944c34b347b940226bac930b1, type: 2}
+  - {fileID: 11400000, guid: f7189794b807b704e8694a5342531d1f, type: 2}
+  - {fileID: 11400000, guid: ceb157681db783a458fb8c78695eb3a9, type: 2}
+  - {fileID: 11400000, guid: b0727919ac5f0294e9affbad6f14b018, type: 2}
+  - {fileID: 11400000, guid: 3a0210cc2d7cb954c9a9a1e0ad2132cd, type: 2}
+  - {fileID: 11400000, guid: 2db649e5bab45924fb6d249e8c5a3efc, type: 2}
+  - {fileID: 11400000, guid: ebb2b68559dde2140b858b4e086b1604, type: 2}
+  - {fileID: 11400000, guid: 553185fe05e412e48b38572916f2dccd, type: 2}
+  - {fileID: 11400000, guid: d61e5d3164a5a9a4398d42a1d3a6cc51, type: 2}
+  - {fileID: 11400000, guid: 70c8758eba120ec439f63d219f2905df, type: 2}
   doorPrefab: {fileID: 114067966645904994, guid: 270390bc2eb62c54b9af0c56cdf9dabd, type: 3}
   plugPrefab: {fileID: 139408370927929191, guid: 1fb53e8bd4ee7d24a909c6fa123fb135, type: 3}
   verticalPlugPrefab: {fileID: 519001839681763811, guid: d566acc63feb25b4aad54b7c46c246d9, type: 3}

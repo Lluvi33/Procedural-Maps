@@ -131,7 +131,7 @@ public static class HoleSetup
     }
 
     /// <summary>Pared en el borde de una celda, metida hacia dentro, con hueco de puerta si toca (igual que las salas grey-box).</summary>
-    static void EdgeWall(Transform parent, Vector3 cellCenter, Vector2Int d, bool door, Material mat)
+    internal static void EdgeWall(Transform parent, Vector3 cellCenter, Vector2Int d, bool door, Material mat)
     {
         var n = new Vector3(d.x, 0f, d.y);
         var lat = new Vector3(Mathf.Abs(d.y), 0f, Mathf.Abs(d.x));
@@ -151,7 +151,7 @@ public static class HoleSetup
         ProjectSetup.Box(parent, nm + "_Lintel", basePos + Vector3.up * (DoorH + (H - DoorH) / 2f), Size(DoorW, H - DoorH), mat);
     }
 
-    static void Door(Transform module, Vector3 cellCenter, Vector2Int d)
+    internal static void Door(Transform module, Vector3 cellCenter, Vector2Int d)
     {
         var n = new Vector3(d.x, 0f, d.y);
         var t = ProjectSetup.Child(module, $"Conn_{Mathf.RoundToInt(cellCenter.x / 4)}_{Mathf.RoundToInt(cellCenter.z / 4)}_{DirName(d)}");
@@ -173,7 +173,7 @@ public static class HoleSetup
         Object.DestroyImmediate(go);
     }
 
-    static Material Mat(string name) => AssetDatabase.LoadAssetAtPath<Material>($"{ProjectSetup.Root}/Materials/{name}.mat");
+    internal static Material Mat(string name) => AssetDatabase.LoadAssetAtPath<Material>($"{ProjectSetup.Root}/Materials/{name}.mat");
 
     // ------------------------------------------------------------------ test
 
@@ -245,6 +245,9 @@ public static class HoleSetup
         // ---- En la escena: un mapa con un agujero enlazado. Por el agujero se ve (y se cae) al suelo de la sala de abajo;
         //      los agujeros tapados no dejan caer.
         string sceneInfo = "sin mapa con agujero en la escena";
+        var fragile = builder.GetComponent<FragileFloorPlacer>();   // aquí, agujeros abiertos (el suelo frágil tiene su test)
+        float fragileChance = fragile != null ? fragile.chance : 0f;
+        if (fragile != null) fragile.chance = 0f;
         for (int seed = 1; seed <= 400; seed++)
         {
             var l = LayoutGenerator.Generate(shapes, builder.settings, seed, set.version, false);
@@ -280,6 +283,7 @@ public static class HoleSetup
             sceneInfo = $"semilla {seed}: se cae {drop:0.0} m a {builder.Instances[below].name}";
             break;
         }
+        if (fragile != null) fragile.chance = fragileChance;
         builder.Clear();
 
         Debug.Log($"[Test] Agujeros: {maps} mapas de 1-3 pisos, {holes} salas con agujero ({linked} dan a una sala, {plugged} tapadas), ninguno en el piso más bajo " +

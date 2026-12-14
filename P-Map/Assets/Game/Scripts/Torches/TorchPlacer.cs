@@ -20,8 +20,9 @@ public class TorchPlacer : MonoBehaviour, IGeneratedOrder
     [Tooltip("Antorchas por celda de sala (0,5 = una cada dos celdas). Mínimo 1 por sala.")]
     [Range(0f, 2f)] public float torchesPerRoomCell = 0.5f;
     [Min(1)] public int maxPerModule = 4;
-    [Tooltip("Probabilidad de una antorcha en cada pasillo.")]
-    [Range(0f, 1f)] public float corridorChance = 0.3f;
+    [Tooltip("Pasillos: una antorcha por cada tantos metros de largo (lo que sobra, a suerte). 2026-12-14: con los pasillos de una pieza, " +
+             "un 30 % por pasillo dejaba a oscuras los de 20 m.")]
+    [Min(2f)] public float corridorTorchSpacing = 12f;
     [Tooltip("Altura del soporte en la pared (m).")]
     public float mountHeight = 1.6f;
     [Tooltip("Distancia mínima entre dos antorchas del mismo módulo (m).")]
@@ -46,6 +47,8 @@ public class TorchPlacer : MonoBehaviour, IGeneratedOrder
     [Min(0)] public int corridorBraziers = 1;
     [Tooltip("Parte central de la sala donde puede ir un brasero (0,5 = la mitad del ancho y del largo).")]
     [Range(0.2f, 1f)] public float brazierCenterShare = 0.5f;
+    [Tooltip("Lado mínimo de una sala con brasero (m). 2026-12-14, queja: un brasero en la sala más pequeña, entre dos puertas que al abrirse la llenan.")]
+    [Min(0f)] public float minBrazierRoomSide = 7.5f;
 
     public List<WallTorch> Torches { get; } = new List<WallTorch>();
     public List<TorchItem> LooseTorches { get; } = new List<TorchItem>();
@@ -96,7 +99,7 @@ public class TorchPlacer : MonoBehaviour, IGeneratedOrder
                 float area16 = shape.cells.Length * ProcGrid.CellSize * ProcGrid.CellSize / 16f;
                 count = shape.def.HasTag(roomTag)
                     ? Mathf.Clamp(Mathf.RoundToInt(area16 * torchesPerRoomCell), 1, maxPerModule)
-                    : (rng.Range(1000) < Mathf.RoundToInt(corridorChance * 1000f) ? 1 : 0);
+                    : CorridorTorches(shape, rng);
             }
 
             placed.Clear();
@@ -119,6 +122,41 @@ public class TorchPlacer : MonoBehaviour, IGeneratedOrder
 
         PlaceBraziers(b);
         PlaceLoose(b);
+    }
+
+    /// <summary>Antorchas de un pasillo: una cada corridorTorchSpacing m de largo; la parte que sobra, con esa probabilidad.</summary>
+    int CorridorTorches(ProcGen.ModuleShape shape, PcgRandom rng)
+    {
+        float length = Mathf.Max(Side(shape, true), Side(shape, false));
+        int milli = Mathf.RoundToInt(length / corridorTorchSpacing * 1000f);
+        int count = milli / 1000 + (rng.Range(1000) < milli % 1000 ? 1 : 0);
+        return Mathf.Min(count, Mathf.Max(maxPerModule, Mathf.CeilToInt(length / corridorTorchSpacing)));
+    }
+
+    /// <summary>Lado del módulo (m) en x o en z, en su piso de abajo.</summary>
+    static float Side(ProcGen.ModuleShape shape, bool x)
+    {
+        int lo = int.MaxValue, hi = int.MinValue;
+        foreach (var c in shape.cells)
+        {
+            if (c.y != 0) continue;
+            int v = x ? c.x : c.z;
+            lo = Mathf.Min(lo, v);
+            hi = Mathf.Max(hi, v);
+        }
+        return hi < lo ? 0f : (hi - lo + 1) * ProcGrid.CellSize;
+    }
+
+    /// <summary>Salas (no la inicial) con sitio para un brasero.</summary>
+    List<int> BrazierRooms(MapBuilder b)
+    {
+        var rooms = RoomsExceptStart(b);
+        rooms.RemoveAll(m =>
+        {
+            var shape = b.Shapes[b.CurrentLayout.modules[m].def];
+            return Mathf.Min(Side(shape, true), Side(shape, false)) < minBrazierRoomSide;
+        });
+        return rooms;
     }
 
     List<int> RoomsExceptStart(MapBuilder b)
@@ -149,7 +187,7 @@ public class TorchPlacer : MonoBehaviour, IGeneratedOrder
             var sh = b.Shapes[layout.modules[m].def];
             if (!sh.def.HasTag(roomTag) && sh.Floors == 1) corridors.Add(m);   // en la escalera no
         }
-        PlaceBraziersIn(b, RoomsExceptStart(b), braziers, false, rng);
+        PlaceBraziersIn(b, BrazierRooms(b), braziers, false, rng);
         PlaceBraziersIn(b, corridors, corridorBraziers, true, rng);
         Physics.SyncTransforms();
     }

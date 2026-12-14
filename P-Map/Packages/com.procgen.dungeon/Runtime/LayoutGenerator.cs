@@ -4,9 +4,21 @@ using UnityEngine;
 
 namespace ProcGen
 {
+    public enum LayoutStyle
+    {
+        Planned,   // salas en una rejilla unidas por pasillos rectos de una pieza (2026-12-14): parece una mazmorra
+        Organic    // el de antes: crece al azar desde cualquier hueco (sale un laberinto)
+    }
+
     [Serializable]
     public class GenerationSettings
     {
+        [Tooltip("Planned: salas en una rejilla unidas por pasillos rectos, con bucles y salas de paso en los pasillos. Organic: el de antes.")]
+        public LayoutStyle style = LayoutStyle.Planned;
+        [Tooltip("Planned: parte de las uniones que sobran tras unirlo todo que se ponen igualmente (bucles; 0 = árbol, sin bucles).")]
+        [Range(0f, 1f)] public float loopChance = 0.6f;
+        [Tooltip("Planned: parte de las habitaciones que van en medio de un pasillo (salas de paso; si no caben, a un lado); el resto, en la rejilla.")]
+        [Range(0f, 0.6f)] public float sideRoomShare = 0.3f;
         [Tooltip("Habitaciones que debe tener el mapa, contando la inicial. 0 = sin número fijo (mandan targetModules y minModules).")]
         [Min(0)] public int targetRooms = 0;
         [Tooltip("Cantidad de pasillos. 100 = normal; menos = habitaciones más juntas; más = recorridos más largos.")]
@@ -80,7 +92,7 @@ namespace ProcGen
     /// Genera el layout (solo datos). Determinista: PcgRandom, enteros y listas en orden fijo.
     /// Los HashSet/Dictionary solo se usan para consultar, nunca se recorren para decidir.
     /// </summary>
-    public static class LayoutGenerator
+    public static partial class LayoutGenerator
     {
         public static List<ModuleShape> BuildShapes(ModuleSet set, string corridorTag)
         {
@@ -178,7 +190,7 @@ namespace ProcGen
             public bool removed;
         }
 
-        sealed class State
+        sealed partial class State
         {
             const int SeekFloorBoost = 4;
 
@@ -244,6 +256,11 @@ namespace ProcGen
 
             public void Run(PcgRandom rng)
             {
+                if (_s.style == LayoutStyle.Planned)
+                {
+                    int planned = RunPlanned(rng);   // 1 bien, 0 no ha salido (se reintenta), -1 el set no tiene sus piezas
+                    if (planned >= 0) { _failed = planned == 0; return; }
+                }
                 Place(0, Vector3Int.zero, 0);
 
                 // Por habitaciones, el tope de módulos es solo un seguro para no crecer sin fin.
@@ -667,6 +684,7 @@ namespace ProcGen
 
                 int n = _shapes.Count, s0 = rng.Range(n), r0 = rng.Range(4);
                 var lcells = new HashSet<Vector3Int>();
+                if (_holePass) CollectBridgeTargets(a.y + d.y);
                 // Pasillos de por medio (0: puerta con puerta). Al crecer no se añaden: saldrían demasiados agujeros; de que haya se ocupa HolePass.
                 for (int pass = 0; pass <= (_holePass ? MaxBridge : 0); pass++)
                 for (int ks = 0; ks < n; ks++)
@@ -734,6 +752,7 @@ namespace ProcGen
                 // Los pasillos se cruzan en muchos sitios: lo que ya se ha visto que no lleva a nada no se vuelve a mirar.
                 var key = (at, wd, sc.type, from.id, depth);
                 if (_bridgeFailed.Contains(key)) return false;
+                if (!InReach(at, depth)) { _bridgeFailed.Add(key); return false; }
                 for (int bi = 0; bi < _shapes.Count; bi++)
                 {
                     var bs = _shapes[bi];
@@ -749,6 +768,9 @@ namespace ProcGen
                         {
                             if (ProcGrid.Rotate(inc.dir, r) != -wd) continue;
                             var pos = at - ProcGrid.Rotate(inc.owner, r);
+                            // Antes de lo caro (que quepa: ~100 celdas), lo barato: que alguna salida lleve a algo. En el último
+                            // pasillo, a un hueco libre ya puesto; en los demás, a una celda libre. Da lo mismo, mucho más deprisa.
+                            if (!AnyExit(bs, ic, pos, r, depth, from)) continue;
                             if (!Fits(bi, pos, r, true)) continue;
                             bool overlap = false;
                             foreach (var cell in bs.cells) if (_bridgeCells.Contains(pos + ProcGrid.Rotate(cell, r))) overlap = true;
@@ -779,6 +801,100 @@ namespace ProcGen
                     }
                 }
                 _bridgeFailed.Add(key);
+                return false;
+            }
+
+            // Poda de los puentes: lo que avanza como mucho un pasillo (distancia Manhattan entre la celda por la que entra y la de
+            // delante de su salida) y, en el piso de la sala de abajo, la distancia de cada celda al hueco libre más cercano (a donde
+            // tiene que llegar el último pasillo). Se rehace solo cuando cambia lo colocado o el piso.
+            int _bridgeReach = -1;
+            int _dfY = int.MinValue, _dfPlaced = -1, _dfX0, _dfZ0, _dfW, _dfH;
+            int[] _df;
+
+            void CollectBridgeTargets(int y)
+            {
+                if (_bridgeReach < 0)
+                {
+                    _bridgeReach = 0;
+                    foreach (var bs in _shapes)
+                    {
+                        if (!bs.isCorridor) continue;
+                        foreach (var i in bs.connectors)
+                            foreach (var o in bs.connectors)
+                            {
+                                if (i.dir.y != 0 || o.dir.y != 0) continue;
+                                var dlt = ProcGrid.Partner(o.owner, o.dir) - i.owner;
+                                _bridgeReach = Mathf.Max(_bridgeReach, Mathf.Abs(dlt.x) + Mathf.Abs(dlt.z));
+                            }
+                    }
+                }
+                if (y == _dfY && _placed.Count == _dfPlaced) return;
+                _dfY = y;
+                _dfPlaced = _placed.Count;
+                _df = null;
+                var targets = new List<Vector3Int>();
+                int x0 = int.MaxValue, x1 = int.MinValue, z0 = int.MaxValue, z1 = int.MinValue;
+                for (int m = 0; m < _placed.Count; m++)
+                {
+                    if (_placed[m].removed) continue;
+                    var conns = _shapes[_placed[m].shape].connectors;
+                    for (int c = 0; c < conns.Length; c++)
+                    {
+                        if (_placed[m].linkModule[c] >= 0 || conns[c].dir.y != 0) continue;
+                        var w = WorldOwner(m, c);
+                        if (w.y != y || _occupied.Contains(ProcGrid.Partner(w, WorldDir(m, c)))) continue;
+                        targets.Add(w);
+                        x0 = Mathf.Min(x0, w.x); x1 = Mathf.Max(x1, w.x); z0 = Mathf.Min(z0, w.z); z1 = Mathf.Max(z1, w.z);
+                    }
+                }
+                if (targets.Count == 0) return;
+                // Fuera de este rectángulo todo queda más lejos de lo que avanzan MaxBridge pasillos.
+                int pad = MaxBridge * _bridgeReach + 1;
+                _dfX0 = x0 - pad; _dfZ0 = z0 - pad;
+                _dfW = x1 - x0 + 1 + 2 * pad; _dfH = z1 - z0 + 1 + 2 * pad;
+                _df = new int[_dfW * _dfH];
+                for (int i = 0; i < _df.Length; i++) _df[i] = int.MaxValue / 2;
+                foreach (var t in targets) _df[(t.z - _dfZ0) * _dfW + (t.x - _dfX0)] = 0;
+                // Distancia Manhattan exacta en dos pasadas.
+                for (int k = 0; k < _dfH; k++)
+                    for (int i = 0; i < _dfW; i++)
+                    {
+                        int idx = k * _dfW + i, v = _df[idx];
+                        if (i > 0) v = Mathf.Min(v, _df[idx - 1] + 1);
+                        if (k > 0) v = Mathf.Min(v, _df[idx - _dfW] + 1);
+                        _df[idx] = v;
+                    }
+                for (int k = _dfH - 1; k >= 0; k--)
+                    for (int i = _dfW - 1; i >= 0; i--)
+                    {
+                        int idx = k * _dfW + i, v = _df[idx];
+                        if (i < _dfW - 1) v = Mathf.Min(v, _df[idx + 1] + 1);
+                        if (k < _dfH - 1) v = Mathf.Min(v, _df[idx + _dfW] + 1);
+                        _df[idx] = v;
+                    }
+            }
+
+            /// <summary>¿Puede llegar desde 'at' a algún hueco libre con 'depth' pasillos? (Si no, no hace falta probar.)</summary>
+            bool InReach(Vector3Int at, int depth)
+            {
+                if (_df == null || at.y != _dfY) return false;
+                int i = at.x - _dfX0, k = at.z - _dfZ0;
+                if (i < 0 || k < 0 || i >= _dfW || k >= _dfH) return false;
+                return _df[k * _dfW + i] <= depth * _bridgeReach;
+            }
+
+            /// <summary>¿Alguna salida del pasillo puente (puesto en pos, r) puede seguir? Mismas condiciones que FindBridge, sin colocar nada.</summary>
+            bool AnyExit(ModuleShape bs, int ic, Vector3Int pos, int r, int depth, ModuleDefinition from)
+            {
+                Landing tmp = default;
+                for (int oc = 0; oc < bs.connectors.Length; oc++)
+                {
+                    var outc = bs.connectors[oc];
+                    if (oc == ic || outc.dir.y != 0) continue;
+                    var od = ProcGrid.Rotate(outc.dir, r);
+                    var target = ProcGrid.Partner(pos + ProcGrid.Rotate(outc.owner, r), od);
+                    if (depth > 1 ? !_occupied.Contains(target) && InReach(target, depth - 1) : FreeConnector(bs.def, outc, target, od, ref tmp)) return true;
+                }
                 return false;
             }
 
@@ -874,7 +990,7 @@ namespace ProcGen
 
             public Layout ToLayout()
             {
-                var layout = new Layout { valid = Validate() };
+                var layout = new Layout { valid = !_failed && Validate() };
                 var remap = new int[_placed.Count];
                 for (int m = 0; m < _placed.Count; m++)
                 {

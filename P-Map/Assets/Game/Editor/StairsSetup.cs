@@ -10,7 +10,7 @@ using UnityEngine.ProBuilder;
 /// <summary>
 /// Módulo de escalera (Corridor_Stairs): un pasillo que sube un piso (5 m). Lo crea DungeonModulesSetup junto a los demás.
 /// Planta de 3 × 12 m (rejilla de 0,5 m): entrada llana abajo (z 0-2,75), peldaños (2,75-9) y salida llana arriba (9-12).
-/// Abajo ocupa z 0-9 y arriba z 4,5-12. Entra por el sur y sale por el norte, un piso más arriba.
+/// Abajo ocupa z 0-9 y arriba z 3,5-12. Entra por el sur y sale por el norte, un piso más arriba.
 /// </summary>
 public static class StairsSetup
 {
@@ -25,7 +25,7 @@ public static class StairsSetup
     const float Rise = ProcGrid.FloorHeight;       // 5 m
     const int Steps = 25;                          // peldaños de 20 cm
     const float StairEnd = 9f, StairLength = 6.25f; // de z = 2,75 a 9 (huella de 25 cm, 38,7° como antes): sitio para abrir una puerta en cada extremo
-    const float LowCeilingEnd = 4.5f;              // techo de la entrada hasta aquí: debajo quedan 2,2 m sobre el peldaño
+    const float LowCeilingEnd = 3.5f;              // techo de la entrada hasta aquí: debajo quedan 2,8 m sobre la rampa (con 4,5 quedaban 2,2 y al bajar se chocaba la cabeza: 2026-12-14)
     static readonly Vector3 Corner = new Vector3(ProcGrid.HalfCell, 0f, ProcGrid.HalfCell);   // dibujado desde la esquina; pivote a 0,25 m
 
     /// <summary>La escalera, con su Module y sus celdas (sin guardar). La guarda DungeonModulesSetup.</summary>

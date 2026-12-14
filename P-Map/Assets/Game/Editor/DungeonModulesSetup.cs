@@ -6,15 +6,19 @@ using UnityEditor;
 using UnityEngine;
 
 /// <summary>
-/// Módulos de la mazmorra (2026-12-14, petición del usuario: "simplificar y dar más amplitud en el movimiento").
-/// Rejilla de 0,5 m (ProcGrid) y pisos de 5 m. Medidas exteriores (ancho X × largo Z × alto, con losas de suelo y techo):
-///   Room_Small 5×5×5 · Room_Medium 8×8×5 (también la sala inicial) · Room_Large 12×12×5
-///   Corridor_Straight 4×6×4 · Corridor_T 5×5×4 · Corridor_L 4×4×4 · Corridor_Stairs (escalera, 3×12, sube un piso)
-/// Reglas:
-///   - Las salas se abren por puertas de 2 m (conector Normal) y solo se unen a pasillos (o a la escalera), nunca a otra sala.
-///   - Los pasillos se unen entre sí por los extremos con uniones anchas de 4 m, abiertas hasta el techo (conector Large).
-///     Los rectos se encadenan para hacerse más largos; la T y la L solo se unen a pasillos rectos (requiredTags Straight).
-///   - Los pasillos tienen puertas laterales (Normal) que dan a una sala, a la escalera o a otro pasillo.
+/// Módulos de la mazmorra. Rejilla de 0,5 m (ProcGrid) y pisos de 5 m. Medidas exteriores (ancho X × largo Z × alto):
+///   Room_Small 6×6×5 · Room_Medium 8×8×5 (también la sala inicial) · Room_Large 12×12×5
+///   Corridor_Run_2 … Corridor_Run_40: pasillos rectos de una pieza, 4 m de ancho y 2-40 m de largo (4 m de alto)
+///   Corridor_Stairs (escalera, 3×12, sube un piso)
+/// Reglas (2026-12-14, rehecho tras "parece un laberinto, no una mazmorra"; ver el dibujo del usuario en CLAUDE.md):
+///   - Las salas se abren por puertas de 2 m (conector Normal) en el centro de cada lado; nunca se unen a otra sala.
+///   - Un pasillo une dos salas de frente, de puerta a puerta, de una sola pieza (sin juntas ni marcos por medio).
+///     El generador (LayoutGenerator, estilo Planned) coloca las salas en una rejilla y elige el largo exacto.
+///   - Los pasillos de 10 m o más llevan puertas laterales cada 6 m para salitas a los lados (las que no se usan se tapan).
+///   - Ningún pasillo se engancha a otro por un lado.
+/// Salas cuyo suelo se hunde (2026-12-14): Room_FragileMedium 8×8 (zona frágil de 4×4 en el centro) y Room_FragileLarge 12×12
+/// (7×7), cada una con su sala de abajo (...Landing, mismo tamaño y el techo abierto igual). Las pone el generador juntas, con
+/// el mismo giro (alignLanding), en un piso con otro debajo; el suelo frágil (FragileFloorPlacer) tapa la zona.
 /// Al compilar, si el set aún tiene los módulos de antes, los sustituye solo (una vez). También: menú Tools → ProcGen → 8.
 /// </summary>
 [InitializeOnLoad]
@@ -36,7 +40,18 @@ public static class DungeonModulesSetup
     static readonly Vector3 Corner = new Vector3(ProcGrid.HalfCell, 0f, ProcGrid.HalfCell);
 
     static readonly string[] Names =
-        { "Room_Small", "Room_Medium", "Room_Large", "Corridor_Straight", "Corridor_T", "Corridor_L", "Corridor_Stairs" };
+        { "Room_Small", "Room_Medium", "Room_Large", "Corridor_Run_2..40", "Corridor_Stairs",
+          "Room_FragileMedium(+Landing)", "Room_FragileLarge(+Landing)" };
+
+    public const int MinRun = 2, MaxRun = 40;   // largos de los pasillos de una pieza (m)
+    const float SideDoorStep = 6f;              // puertas laterales cada 6 m (pasillos de 10 m o más)
+
+    // Salas que se hunden: nombre, tag propio, lado (m), lado de la zona frágil (m), loot.
+    static readonly (string name, string tag, float size, float zone, int loot)[] Fragile =
+    {
+        ("Room_FragileMedium", "FragileMedium", 8f, 4f, 2),
+        ("Room_FragileLarge", "FragileLarge", 12f, 7f, 4),
+    };
 
     static DungeonModulesSetup()
     {
@@ -44,11 +59,13 @@ public static class DungeonModulesSetup
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) return;
             var set = AssetDatabase.LoadAssetAtPath<ModuleSet>(ProjectSetup.SetPath);
-            if (set != null && AssetDatabase.LoadAssetAtPath<ModuleDefinition>($"{DefsDir}/MD_Room_Medium.asset") == null)
+            if (set != null && AssetDatabase.LoadAssetAtPath<ModuleDefinition>($"{DefsDir}/MD_Corridor_Run_10.asset") == null)
             {
-                Debug.Log("[Setup] Módulos nuevos (rejilla de 0,5 m): sustituyendo los de antes...");
+                Debug.Log("[Setup] Módulos nuevos (pasillos de una pieza, sala pequeña de 6 m): sustituyendo los de antes...");
                 Rebuild();
             }
+            else if (set != null && AssetDatabase.LoadAssetAtPath<ModuleDefinition>($"{DefsDir}/MD_Room_FragileMedium.asset") == null)
+                AddFragileRooms(set);
         };
     }
 
@@ -57,7 +74,7 @@ public static class DungeonModulesSetup
     {
         if (!EditorUtility.DisplayDialog("Rehacer módulos",
                 "Borra todos los módulos y definiciones de Assets/ProcGen y crea los nuevos (Room_Small/Medium/Large, " +
-                "Corridor_Straight/T/L y la escalera). Los materiales no se tocan.", "Rehacer", "Cancelar")) return;
+                "pasillos de una pieza de 2 a 40 m, la escalera y las salas que se hunden). Los materiales no se tocan.", "Rehacer", "Cancelar")) return;
         Rebuild();
     }
 
@@ -76,38 +93,32 @@ public static class DungeonModulesSetup
         var corr = Mat("M_CorridorFloor", new Color(0.42f, 0.48f, 0.60f));
         var mats = new Mats { floor = floor, wall = wall, ceil = ceil, corridor = corr };
 
-        // 2. Salas: puertas de 2 m en el centro de cada lado. Solo se unen a pasillos o a la escalera.
+        // 2. Salas: puertas de 2 m en el centro de cada lado. Nunca se unen a otra sala.
         var noRoom = new[] { "Room" };
-        var small = Save(Room("Room_Small", 5f, 5f, mats, 1), new[] { "Room" }, 0.6f, -1, 2, noRoom);
+        var small = Save(Room("Room_Small", 6f, 6f, mats, 1), new[] { "Room" }, 0.6f, -1, 2, noRoom);
         var medium = Save(Room("Room_Medium", 8f, 8f, mats, 2, spawns: true), new[] { "Room" }, 1f, -1, 2, noRoom);
         var large = Save(Room("Room_Large", 12f, 12f, mats, 4), new[] { "Room" }, 0.8f, -1, 4, noRoom);
 
-        // 3. Pasillos (4 m de alto). Extremos anchos (Large) entre pasillos; puertas laterales (Normal) a lo que sea.
-        var straight = Save(Corridor("Corridor_Straight", 4f, 6f, mats, new[]
-            {
-                Wide(Side.S, 2f), Wide(Side.N, 2f),
-                Door(Side.E, 3f), Door(Side.W, 3f),
-            }), new[] { "Corridor", "Straight" }, 3f, -1, 0, null);
-        var straightOnly = new[] { "Straight" };
-        var tee = Save(Corridor("Corridor_T", 5f, 5f, mats, new[]
-            {
-                Wide(Side.W, 2.5f, straightOnly), Wide(Side.E, 2.5f, straightOnly), Wide(Side.S, 2.5f, straightOnly),
-                Door(Side.N, 2.5f),
-            }), new[] { "Corridor", "Junction" }, 1.2f, -1, 0, null);
-        var ell = Save(Corridor("Corridor_L", 4f, 4f, mats, new[]
-            {
-                Wide(Side.S, 2f, straightOnly), Wide(Side.E, 2f, straightOnly),
-                Door(Side.N, 2f), Door(Side.W, 2f),
-            }), new[] { "Corridor", "Junction" }, 1.5f, -1, 0, null);
+        // 3. Pasillos de una pieza (4 m de ancho y de alto), de puerta a puerta: uno por cada largo.
+        var runs = new List<ModuleDefinition>();
+        for (int len = MinRun; len <= MaxRun; len++)
+        {
+            var ops = new List<Opening> { Door(Side.S, 2f), Door(Side.N, 2f) };
+            foreach (float at in SideDoors(len)) { ops.Add(Door(Side.E, at)); ops.Add(Door(Side.W, at)); }
+            runs.Add(Save(Corridor($"Corridor_Run_{len}", 4f, len, mats, ops.ToArray()), new[] { "Corridor", "Run" }, 1f, -1, 0, null));
+        }
 
-        // 4. Escalera: es un pasillo más (si no lleva a ningún sitio, el generador la quita). Nunca dos seguidas.
+        // 4. Escalera: un pasillo más, de puerta a puerta. Nunca dos seguidas.
         var stairs = Save(StairsSetup.Build(), new[] { "Corridor", "Stairs" }, 0.6f, -1, 6, new[] { "Stairs" });
 
-        // 5. Tapón para las uniones anchas que no se usan.
+        // 5. Salas cuyo suelo se hunde, cada una con la de abajo.
+        var fragile = BuildFragile(mats);
+
+        // 6. Tapón para las uniones anchas que no se usan.
         var largePlug = AssetDatabase.LoadAssetAtPath<GameObject>(LargePlugPath);
         if (largePlug == null) largePlug = BuildLargePlug(wall);
 
-        // 6. ModuleSet: la sala inicial es la mediana (con 4 spawns).
+        // 7. ModuleSet: la sala inicial es la mediana (con 4 spawns).
         var set = AssetDatabase.LoadAssetAtPath<ModuleSet>(ProjectSetup.SetPath);
         if (set == null)
         {
@@ -115,7 +126,10 @@ public static class DungeonModulesSetup
             AssetDatabase.CreateAsset(set, ProjectSetup.SetPath);
         }
         set.startModule = medium;
-        set.modules = new List<ModuleDefinition> { small, medium, large, straight, tee, ell, stairs };
+        set.modules = new List<ModuleDefinition> { small, medium, large };
+        set.modules.AddRange(runs);
+        set.modules.Add(stairs);
+        set.modules.AddRange(fragile);
         set.largePlugPrefab = largePlug;
         if (set.doorPrefab == null) set.doorPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Prefabs/Parts/PG_DoorFrame.prefab");
         if (set.plugPrefab == null) set.plugPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Prefabs/Parts/PG_Plug.prefab");
@@ -124,6 +138,77 @@ public static class DungeonModulesSetup
         AssetDatabase.SaveAssets();
         Debug.Log($"[Setup] Módulos nuevos creados ({string.Join(", ", Names)}) en {ProjectSetup.SetPath} (versión {set.version}).");
         return set;
+    }
+
+    /// <summary>
+    /// Con el set ya rehecho: añade solo las salas que se hunden (y las de abajo) sin borrar ni tocar los demás módulos.
+    /// </summary>
+    public static void AddFragileRooms(ModuleSet set)
+    {
+        Debug.Log("[Setup] Añadiendo las salas cuyo suelo se hunde (Room_FragileMedium / Room_FragileLarge y sus salas de abajo)...");
+        var mats = new Mats
+        {
+            floor = Mat("M_Floor", new Color(0.50f, 0.50f, 0.53f)),
+            wall = Mat("M_Wall", new Color(0.92f, 0.90f, 0.86f)),
+            ceil = Mat("M_Ceiling", new Color(0.68f, 0.68f, 0.72f)),
+            corridor = Mat("M_CorridorFloor", new Color(0.42f, 0.48f, 0.60f)),
+        };
+        var defs = BuildFragile(mats);
+        set.modules.RemoveAll(d => d == null);
+        foreach (var d in defs)
+            if (!set.modules.Contains(d)) set.modules.Add(d);
+        set.version++;
+        EditorUtility.SetDirty(set);
+        AssetDatabase.SaveAssets();
+        Debug.Log($"[Setup] Salas que se hunden añadidas a {ProjectSetup.SetPath} (versión {set.version}).");
+    }
+
+    /// <summary>
+    /// Por cada sala que se hunde: la de arriba (agujero tapado en el suelo, DropDown con fragileFloor) y la de abajo
+    /// (mismo tamaño, techo abierto igual, DropLanding). Los dos conectores van en el centro de la misma celda (lado/2 + 0,25 m
+    /// desde la esquina), con alignLanding y requiredTags cruzados: así la de abajo sale justo debajo y con el mismo giro.
+    /// </summary>
+    static List<ModuleDefinition> BuildFragile(Mats m)
+    {
+        var list = new List<ModuleDefinition>();
+        var noRoom = new[] { "Room" };
+        foreach (var f in Fragile)
+        {
+            string landingTag = f.tag + "Landing";
+            var top = Room(f.name, f.size, f.size, m, f.loot, floorHole: f.zone);
+            HoleZone(top.transform, f.size, f.zone, false);
+            Drop(top.transform, f.size, false, landingTag);
+            list.Add(Save(top, new[] { "Room", "FragileRoom", f.tag }, 1f, -1, 4, noRoom));
+
+            var bottom = Room(f.name + "Landing", f.size, f.size, m, f.loot, ceilHole: f.zone);
+            HoleZone(bottom.transform, f.size, f.zone, true);
+            Drop(bottom.transform, f.size, true, f.tag);
+            list.Add(Save(bottom, new[] { "Room", "HoleLanding", landingTag }, 1f, -1, 0, noRoom));
+        }
+        return list;
+    }
+
+    /// <summary>Zona del agujero (datos): en el suelo (y = 0) o, en la sala de abajo, en la cara de abajo del techo.</summary>
+    static void HoleZone(Transform module, float size, float zone, bool ceiling)
+    {
+        var t = ProjectSetup.Child(module, ceiling ? "HoleArea_Ceiling" : "HoleArea_Floor");
+        t.localPosition = new Vector3(size / 2f, ceiling ? RoomH : 0f, size / 2f) - Corner;
+        var ha = t.gameObject.AddComponent<HoleArea>();
+        ha.size = new Vector2(zone, zone);
+        ha.ceiling = ceiling;
+    }
+
+    /// <summary>Conector vertical en el centro de la celda central (lado/2 + 0,25 m desde la esquina): abajo en el suelo, arriba en el techo.</summary>
+    static void Drop(Transform module, float size, bool landing, string partnerTag)
+    {
+        var t = ProjectSetup.Child(module, landing ? "Conn_Hole_Up" : "Conn_Hole_Down");
+        t.localPosition = new Vector3(size / 2f + ProcGrid.HalfCell, landing ? ProcGrid.FloorHeight : 0f, size / 2f + ProcGrid.HalfCell) - Corner;
+        t.localRotation = Quaternion.LookRotation(landing ? Vector3.up : Vector3.down, Vector3.forward);
+        var c = t.gameObject.AddComponent<Connector>();
+        c.type = landing ? ConnectorType.DropLanding : ConnectorType.DropDown;
+        c.requiredTags = new[] { partnerTag };
+        c.alignLanding = true;
+        c.fragileFloor = !landing;
     }
 
     // ------------------------------------------------------------------ piezas
@@ -141,12 +226,24 @@ public static class DungeonModulesSetup
     struct Mats { public Material floor, wall, ceil, corridor; }
 
     static Opening Door(Side s, float at) => new Opening { side = s, at = at };
+
+    /// <summary>Puertas laterales de un pasillo de 'len' m: cada 6 m, centradas, a 4 m o más de los extremos (de 10 m en adelante).</summary>
+    static List<float> SideDoors(int len)
+    {
+        var list = new List<float>();
+        if (len < 10) return list;
+        int k = Mathf.FloorToInt((len / 2f - 4f) / SideDoorStep);
+        for (int i = -k; i <= k; i++) list.Add(len / 2f + i * SideDoorStep);
+        return list;
+    }
     static Opening Wide(Side s, float at, string[] required = null) => new Opening { side = s, at = at, wide = true, requiredTags = required };
 
-    static GameObject Room(string name, float x, float z, Mats m, int loot, bool spawns = false)
+    /// <param name="floorHole">Lado del agujero cuadrado del suelo, en el centro (0 = sin agujero).</param>
+    /// <param name="ceilHole">Lado del agujero cuadrado del techo, en el centro (0 = sin agujero).</param>
+    static GameObject Room(string name, float x, float z, Mats m, int loot, bool spawns = false, float floorHole = 0f, float ceilHole = 0f)
     {
         var openings = new[] { Door(Side.S, x / 2f), Door(Side.E, z / 2f), Door(Side.N, x / 2f), Door(Side.W, z / 2f) };
-        var go = Rect(name, x, z, RoomH, m.floor, m, openings);
+        var go = Rect(name, x, z, RoomH, m.floor, m, openings, floorHole, ceilHole);
 
         // Loot en las esquinas, apartado de paredes y puertas.
         var spots = new[] { new Vector3(1.3f, 0f, 1.3f), new Vector3(x - 1.3f, 0f, z - 1.3f), new Vector3(x - 1.3f, 0f, 1.3f), new Vector3(1.3f, 0f, z - 1.3f) };
@@ -179,7 +276,8 @@ public static class DungeonModulesSetup
     /// Módulo rectangular: suelo, techo y paredes por dentro del borde, con huecos. Cada pared ocupa su lado entero
     /// (las esquinas se solapan, por dentro de la pared); si los dos lados de una esquina están abiertos, lleva un poste.
     /// </summary>
-    static GameObject Rect(string name, float x, float z, float h, Material floorMat, Mats m, Opening[] openings)
+    static GameObject Rect(string name, float x, float z, float h, Material floorMat, Mats m, Opening[] openings,
+        float floorHole = 0f, float ceilHole = 0f)
     {
         var go = new GameObject(name);
         var geo = ProjectSetup.Child(go.transform, "Geometry");
@@ -189,8 +287,18 @@ public static class DungeonModulesSetup
             ProjectSetup.Box(geo, n, new Vector3(x0 + x1, y0 + y1, z0 + z1) / 2f - Corner, new Vector3(x1 - x0, y1 - y0, z1 - z0), mat);
         }
 
-        Box("Floor", 0f, x, -Slab, 0f, 0f, z, floorMat);
-        Box("Ceiling", 0f, x, h, h + Slab, 0f, z, m.ceil);
+        // Losa entera o con un agujero cuadrado en el centro (cuatro trozos alrededor).
+        void Plate(string n, float y0, float y1, float hole, Material mat)
+        {
+            if (hole <= 0f) { Box(n, 0f, x, y0, y1, 0f, z, mat); return; }
+            float a0 = (x - hole) / 2f, a1 = (x + hole) / 2f, b0 = (z - hole) / 2f, b1 = (z + hole) / 2f;
+            Box(n + "_S", 0f, x, y0, y1, 0f, b0, mat);
+            Box(n + "_N", 0f, x, y0, y1, b1, z, mat);
+            Box(n + "_W", 0f, a0, y0, y1, b0, b1, mat);
+            Box(n + "_E", a1, x, y0, y1, b0, b1, mat);
+        }
+        Plate("Floor", -Slab, 0f, floorHole, floorMat);
+        Plate("Ceiling", h, h + Slab, ceilHole, m.ceil);
 
         foreach (Side s in new[] { Side.S, Side.E, Side.N, Side.W })
         {

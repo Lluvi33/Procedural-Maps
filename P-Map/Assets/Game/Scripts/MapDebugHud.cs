@@ -177,7 +177,7 @@ public class MapDebugHud : MonoBehaviour
         list.Sort((a, b) => a.Area != b.Area ? b.Area.CompareTo(a.Area) : a.Id.CompareTo(b.Id));
         int last = list.IndexOf(_lastFragile);
         if (last >= 0) return list[(last + 1) % list.Count];
-        return list.Count > 0 && list[0].Area > 20f ? list[0] : null;
+        return list.Count > 0 && list[0].Area > 10f ? list[0] : null;
     }
 
     /// <summary>Un sitio de suelo firme de su sala (no la losa) pegado a ella, donde quepa el jugador: cuanto más lejos del borde, mejor.</summary>

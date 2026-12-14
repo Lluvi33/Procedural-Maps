@@ -8,6 +8,8 @@ using UnityEngine;
 /// Todas las puertas usadas (y el sitio donde se cae por un agujero, y el spawn) tienen que seguir unidas entre sí,
 /// y el objeto nuevo tiene que poder alcanzarse (un sitio pisable a ≤ 1,2 m, unido a las puertas).
 /// No cuenta como obstáculo: puertas (se abren), objetos sueltos ligeros (&lt; 5 kg, se apartan) ni triggers.
+/// La zona de un agujero del suelo (HoleArea) no se pisa aunque la tape un suelo frágil: al hundirse solo queda el borde,
+/// y es ahí donde los objetos no pueden cerrar el paso entre puertas.
 /// </summary>
 public sealed class WalkCheck
 {
@@ -20,6 +22,7 @@ public sealed class WalkCheck
     readonly float _floorY;
     readonly Dictionary<Vector2Int, bool> _walk = new Dictionary<Vector2Int, bool>();
     readonly List<Vector2Int> _entries = new List<Vector2Int>();
+    readonly List<HoleArea> _holes = new List<HoleArea>();
     static readonly Collider[] Hits = new Collider[32];
 
     public int EntryCount => _entries.Count;
@@ -32,6 +35,8 @@ public sealed class WalkCheck
         _module = inst.transform;
         _mapRoot = mapRoot;
         _floorY = _module.position.y;
+        foreach (var h in inst.GetComponentsInChildren<HoleArea>())
+            if (!h.ceiling) _holes.Add(h);
         int per = Mathf.RoundToInt(ProcGrid.CellSize / Step);
         foreach (var cell in shape.cells)
         {
@@ -91,6 +96,8 @@ public sealed class WalkCheck
     bool Probe(Vector2Int k)
     {
         var p = World(k);
+        // Zona frágil o agujero marcado: no cuenta como suelo (al hundirse no está).
+        foreach (var zone in _holes) if (zone.Contains(p)) return false;
         // Suelo del módulo debajo, a su altura (los agujeros no se pisan).
         if (!Physics.Raycast(p + Vector3.up * 1.2f, Vector3.down, out var h, 1.6f, ~0, QueryTriggerInteraction.Ignore)) return false;
         if (!h.collider.transform.IsChildOf(_module) || Mathf.Abs(h.point.y - _floorY) > 0.3f) return false;

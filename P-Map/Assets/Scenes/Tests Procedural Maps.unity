@@ -445,6 +445,8 @@ GameObject:
   - component: {fileID: 530812946}
   - component: {fileID: 530812948}
   - component: {fileID: 530812949}
+  - component: {fileID: 530812951}
+  - component: {fileID: 530812950}
   m_Layer: 0
   m_Name: MapBuilder
   m_TagString: Untagged
@@ -562,6 +564,8 @@ MonoBehaviour:
   looseInStartRoom: 1
   brazierPrefab: {fileID: 9176590384623475152, guid: db35b5fb5bd8fc84f8350a07aecd346c, type: 3}
   braziers: 2
+  corridorBraziers: 1
+  brazierCenterShare: 0.5
 --- !u!114 &530812942
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -674,7 +678,22 @@ MonoBehaviour:
     snapRotation: 1
     wallGap: 0
     clearBox: {x: 0.75, y: 0.4, z: 0.45}
+  - name: Cage
+    prefab: {fileID: 2747164028941819917, guid: 1319f5f901db9064d8a2ede9828680a9, type: 3}
+    count: 0
+    oneInStartRoom: 0
+    slot: 3
+    clearRadius: 0.9
+    inCorridors: 0
+    attractsOil: 0
+    atLootSlots: 0
+    perRoom: {x: 0, y: 1}
+    snapRotation: 1
+    wallGap: 0.56
+    clearBox: {x: 0.75, y: 0.8, z: 0.55}
   roomTag: Room
+  solidsOnlyInRooms: 1
+  solidsAgainstWalls: 1
 --- !u!114 &530812946
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -729,6 +748,45 @@ MonoBehaviour:
   playerInk: {r: 0.7, g: 0.08, b: 0.05, a: 1}
   fireInk: {r: 0.95, g: 0.5, b: 0.1, a: 1}
   barrelInk: {r: 0.55, g: 0.05, b: 0.03, a: 1}
+--- !u!114 &530812950
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 530812936}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b834da8fac80a1c439b447209c3c6221, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VinePlacer
+  liveMaterial: {fileID: 2100000, guid: adc868e729b9f3f4e86772e456455bf7, type: 2}
+  burntMaterial: {fileID: 2100000, guid: 5de1961921b235345b69b9013fb24608, type: 2}
+  flamePrefab: {fileID: 8621904561066514194, guid: 7128921c62814db4990611f34e7629d3, type: 3}
+  count: 10
+  width: {x: 1.2, y: 2.8}
+  height: {x: 1.6, y: 3.8}
+  hangingChance: 0.3
+--- !u!114 &530812951
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 530812936}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7dbb1b9826b1fd54f9308ce04e0d2e6f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::HangingCagePlacer
+  cagePrefab: {fileID: 5190887135084396175, guid: 274f57e7a69f1ce40a1aed71abe17b0b, type: 3}
+  count: 3
+  ropeToCeiling: 0.7
+  minClearance: 2.2
+  cleatHeight: 1.7
+  wallMargin: 1.3
+  roomTag: Room
+  fragileRoomChance: 0.6
 --- !u!1 &1080722382
 GameObject:
   m_ObjectHideFlags: 0
@@ -980,6 +1038,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::PhysicsGrabber
   reach: 2.5
   owner: {fileID: 0}
+  holdToGrab: 0.2
   minHoldDistance: 0.9
   followStrength: 12
   maxFollowSpeed: 10
@@ -1000,6 +1059,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Interactor
   reach: 2.5
+  pickupAssist: 0.15
   owner: {fileID: 0}
 --- !u!114 &1241094622
 MonoBehaviour:

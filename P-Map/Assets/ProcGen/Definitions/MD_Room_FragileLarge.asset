@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: MD_Room_FragileLarge
   m_EditorClassIdentifier: ProcGen.Runtime::ProcGen.ModuleDefinition
   id: room_fragilelarge
-  prefab: {fileID: 5274857248988049796, guid: 83c9e1abde103584498fff584ebabe09, type: 3}
+  prefab: {fileID: 6937679154584236208, guid: 83c9e1abde103584498fff584ebabe09, type: 3}
   tags:
   - Room
   - FragileRoom
@@ -21,5 +21,6 @@ MonoBehaviour:
   weight: 1
   maxCount: -1
   minDistanceSameType: 4
-  forbiddenNeighborTags: []
+  forbiddenNeighborTags:
+  - Room
   allowedFloors: 

@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: MD_Room_FragileLargeLanding
   m_EditorClassIdentifier: ProcGen.Runtime::ProcGen.ModuleDefinition
   id: room_fragilelargelanding
-  prefab: {fileID: 3278783375074255326, guid: 4c5c8abe92281434f9b1057d0a1d0347, type: 3}
+  prefab: {fileID: 510139469070841172, guid: 4c5c8abe92281434f9b1057d0a1d0347, type: 3}
   tags:
   - Room
   - HoleLanding
@@ -21,5 +21,6 @@ MonoBehaviour:
   weight: 1
   maxCount: -1
   minDistanceSameType: 0
-  forbiddenNeighborTags: []
+  forbiddenNeighborTags:
+  - Room
   allowedFloors: 

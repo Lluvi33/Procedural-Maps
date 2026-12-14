@@ -13,12 +13,12 @@ MonoBehaviour:
   m_Name: MD_Room_Small
   m_EditorClassIdentifier: ProcGen.Runtime::ProcGen.ModuleDefinition
   id: room_small
-  prefab: {fileID: 7505213749907019961, guid: d4a58c29fe518bd4a836d0f1d4e9d016, type: 3}
+  prefab: {fileID: 609580349944317365, guid: d4a58c29fe518bd4a836d0f1d4e9d016, type: 3}
   tags:
   - Room
-  weight: 0.35
+  weight: 0.6
   maxCount: -1
-  minDistanceSameType: 3
+  minDistanceSameType: 2
   forbiddenNeighborTags:
   - Room
   allowedFloors: 

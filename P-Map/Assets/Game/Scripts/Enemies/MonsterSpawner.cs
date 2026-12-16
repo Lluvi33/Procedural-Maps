@@ -7,7 +7,7 @@ using UnityEngine.InputSystem;
 /// <summary>
 /// Pone los monstruos al generarse el mapa (2026-12-16: de momento uno, el golem de pruebas): en salas a ≥
 /// <see cref="minHopsFromStart"/> módulos de la inicial, sobre el NavMesh. Determinista (Mix(seed, 8900 + attempt)), aunque
-/// online los crearía el host. Pruebas: F9 trae el primero a ~10 m del jugador (por el NavMesh).
+/// online los crearía el host. Pruebas: F9 trae el golem y F10 el Cinder a ~10 m del jugador (por el NavMesh).
 /// En el mapa del juego se ven como un punto rojo grande (DungeonMap.showMonsters; quitarlo fuera de las pruebas).
 /// </summary>
 [ExecuteAlways]
@@ -19,8 +19,16 @@ public class MonsterSpawner : MonoBehaviour, IGeneratedOrder
 
     public MonsterAI prefab;
     [Min(0)] public int count = 1;
+    [Tooltip("Segundo tipo (2026-12-16: el Cinder, golem de fuego). Se pone después del primero: no cambia dónde sale el golem.")]
+    public MonsterAI secondPrefab;
+    [Min(0)] public int secondCount = 1;
+    [Tooltip("Más tipos, uno de cada (2026-12-16: el Sentinel). Después de los dos primeros: no cambian dónde salen.")]
+    public List<MonsterAI> extraPrefabs = new List<MonsterAI>();
     [Tooltip("Módulos (salas y pasillos) que hay que cruzar como mínimo desde la sala inicial hasta su sala.")]
     [Min(0)] public int minHopsFromStart = 3;
+    [Tooltip("Distancia en línea recta mínima a la sala inicial (m). 2026-12-16, playtest: con 3 módulos salía a 21 m, oía los " +
+             "pasos a 13 m y llegaba a la sala inicial a los 8 s. Si ninguna sala cumple, se ignora.")]
+    public float minDistanceFromStart = 30f;
     public string roomTag = "Room";
 
     public List<MonsterAI> Monsters { get; } = new List<MonsterAI>();
@@ -57,32 +65,55 @@ public class MonsterSpawner : MonoBehaviour, IGeneratedOrder
         for (int m = 1; m < n; m++)
             if (b.Shapes[layout.modules[m].def].def.HasTag(roomTag) && b.Shapes[layout.modules[m].def].Floors == 1 && hops[m] != int.MaxValue && hops[m] >= minHopsFromStart)
                 rooms.Add(m);
+        Vector3 Center(int m) => b.Instances[m].transform.TransformPoint(WallSpots.LocalBounds(b.Shapes[layout.modules[m].def]).center);
+        var startPos = Center(0);
+        var far = rooms.FindAll(m => Vector3.Distance(Center(m), startPos) >= minDistanceFromStart);
+        if (far.Count > 0) rooms = far;
         if (rooms.Count == 0) for (int m = 1; m < n; m++) if (b.Shapes[layout.modules[m].def].def.HasTag(roomTag)) rooms.Add(m);
-        for (int i = 0; i < count && rooms.Count > 0; i++)
+        int total = count + secondCount + extraPrefabs.Count;
+        for (int i = 0; i < total && rooms.Count > 0; i++)
         {
+            var kind = i < count ? prefab : i < count + secondCount ? secondPrefab : extraPrefabs[i - count - secondCount];
+            if (kind == null) continue;
             int m = rooms[rng.Range(rooms.Count)];
             var shape = b.Shapes[layout.modules[m].def];
             var root = b.Instances[m].transform;
             var center = root.TransformPoint(WallSpots.LocalBounds(shape).center);
             if (!NavMesh.SamplePosition(center, out var hit, 4f, NavMesh.AllAreas)) continue;
-            var mon = Instantiate(prefab, hit.position, Quaternion.Euler(0f, rng.Range(360), 0f), b.MapRoot);
-            mon.name = $"{prefab.name}_{Monsters.Count:00}";
+            // Lejos de las placas de presión (playtest 2: el Sentinel salió encima de una y la pisó en el segundo 0).
+            for (int k = 0; k < 5 && NearPlate(hit.position); k++)
+            {
+                var off = Quaternion.Euler(0f, k * 72f, 0f) * Vector3.forward * 3f;
+                if (NavMesh.SamplePosition(center + off, out var h2, 2f, NavMesh.AllAreas)) hit = h2;
+            }
+            var mon = Instantiate(kind, hit.position, Quaternion.Euler(0f, rng.Range(360), 0f), b.MapRoot);
+            mon.name = $"{kind.name}_{Monsters.Count:00}";
             Monsters.Add(mon);
         }
     }
 
+    static bool NearPlate(Vector3 p)
+    {
+        foreach (var pl in PressurePlate.All)
+            if (pl != null && Vector3.Distance(pl.transform.position, p) < 2.5f) return true;
+        return false;
+    }
+
     void Update()
     {
-        if (!Application.isPlaying || Keyboard.current == null || !Keyboard.current.f9Key.wasPressedThisFrame) return;
-        BringNearPlayer(10f);
+        if (!Application.isPlaying || Keyboard.current == null) return;
+        if (Keyboard.current.f9Key.wasPressedThisFrame) BringNearPlayer(10f);
+        if (Keyboard.current.f10Key.wasPressedThisFrame) BringNearPlayer(10f, secondPrefab);   // pruebas: el Cinder
+        if (Keyboard.current.f11Key.wasPressedThisFrame && extraPrefabs.Count > 0) BringNearPlayer(10f, extraPrefabs[0]);   // el Sentinel
     }
 
     /// <summary>Pruebas: pone el primer monstruo vivo a ~'distance' m del jugador, en un sitio al que se llega andando.</summary>
-    public bool BringNearPlayer(float distance)
+    public bool BringNearPlayer(float distance, MonsterAI kind = null)
     {
         var b = _builder != null ? _builder : GetComponent<MapBuilder>();
         MonsterAI mon = null;
-        foreach (var m in Monsters) if (m != null && m.Current != MonsterAI.State.Dead) { mon = m; break; }
+        string want = kind != null ? kind.name : prefab != null ? prefab.name : null;
+        foreach (var m in Monsters) if (m != null && m.Current != MonsterAI.State.Dead && (want == null || m.name.StartsWith(want + "_"))) { mon = m; break; }
         if (mon == null || b.player == null) return false;
         var p = b.player.position;
         for (int i = 0; i < 24; i++)

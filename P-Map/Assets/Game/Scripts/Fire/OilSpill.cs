@@ -914,6 +914,33 @@ public class OilSpill : MonoBehaviour, IPlacedProp
         return lit;
     }
 
+    /// <summary>
+    /// Agua (2026-12-16): lo que hay a ≤ 'radius' de 'center' se lava (aceite y fuego): queda como consumido y desaparece.
+    /// Devuelve cuántas celdas ardían. Lo de fuera sigue igual (un incendio grande no se apaga de un cántaro).
+    /// </summary>
+    public int Douse(Vector3 center, float radius)
+    {
+        if (!_hasCells || Mathf.Abs(center.y - _baseY) > radius + 0.5f || !Covers(center)) return 0;
+        int a0 = Mathf.Max(_imin, Mathf.FloorToInt((center.x - radius) / cellSize) - _ix0);
+        int a1 = Mathf.Min(_imax, Mathf.FloorToInt((center.x + radius) / cellSize) - _ix0);
+        int b0 = Mathf.Max(_jmin, Mathf.FloorToInt((center.z - radius) / cellSize) - _iz0);
+        int b1 = Mathf.Min(_jmax, Mathf.FloorToInt((center.z + radius) / cellSize) - _iz0);
+        int out_ = 0;
+        for (int b = b0; b <= b1; b++)
+            for (int a = a0; a <= a1; a++)
+            {
+                int i = a + b * _n;
+                if (_state[i] != Oil && _state[i] != Burning) continue;
+                var p = CellPos(i);
+                if ((p.x - center.x) * (p.x - center.x) + (p.z - center.z) * (p.z - center.z) > radius * radius) continue;
+                if (_state[i] == Burning) out_++;
+                _state[i] = Burnt;
+                _burnt++;
+            }
+        _dirty = true;
+        return out_;
+    }
+
     /// <summary>Prende una celda (índice de la rejilla). El fuego correrá desde ahí.</summary>
     public void IgniteCell(int i)
     {

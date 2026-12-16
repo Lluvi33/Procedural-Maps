@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5e87768c72164b644a2eaedbf5fd9baf, type: 3}
+  m_Name: SP_Lightning
+  m_EditorClassIdentifier: Assembly-CSharp::LightningSpell
+  displayName: Rayo
+  color: {r: 0.5, g: 0.7, b: 1, a: 1}
+  cooldown: 3
+  duration: 3
+  range: 20
+  damagePerSecond: 30
+  pushPerSecond: 4
+  igniteRadius: 0.35
+  beamColor: {r: 0.65, g: 0.8, b: 1, a: 1}
+  beamMaterial: {fileID: 2100000, guid: 288934d96e6e5b2478e07459da58a504, type: 2}

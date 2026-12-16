@@ -24,6 +24,20 @@ public static class LootSetup
     public const string PotionPath = Dir + "PG_Loot_Potion.prefab";
     public const string ScrollFirePath = Dir + "PG_Scroll_Firebolt.prefab";
     public const string ScrollPushPath = Dir + "PG_Scroll_Push.prefab";
+    public const string ScrollLightPath = Dir + "PG_Scroll_Light.prefab";
+    public const string ScrollRevealPath = Dir + "PG_Scroll_Reveal.prefab";
+    public const string ScrollLightningPath = Dir + "PG_Scroll_Lightning.prefab";
+    /// <summary>2026-12-16 (petición: "items un poco más grandes"): objetos pequeños y pergaminos ×1,35. La espada (0,7 m) y
+    /// el báculo (1,3 m) no: ya son grandes y la espada dejaría de caber en los cofres.</summary>
+    public const float ItemScale = 1.35f;
+
+    /// <summary>¿Prefabs de botín de antes del 2026-12-16 (más pequeños o sin los pergaminos nuevos)?</summary>
+    static bool ItemsOutdated()
+    {
+        var gold = AssetDatabase.LoadAssetAtPath<GameObject>(GoldPath);
+        var col = gold != null ? gold.GetComponent<BoxCollider>() : null;
+        return col == null || col.size.x < 0.3f || AssetDatabase.LoadAssetAtPath<GameObject>(ScrollLightningPath) == null;
+    }
     public const string CrownPath = Dir + "PG_Loot_Crown.prefab";
     public const string SwordPath = Dir + "PG_Loot_Sword.prefab";
     public const string StaffPath = Dir + "PG_Loot_Staff.prefab";
@@ -34,9 +48,10 @@ public static class LootSetup
     public static void CreateParts(bool rebuild)
     {
         PlayerSetup.CreateSpells();
+        ExpeditionSetup.CreateSpells();
         var oldChest = AssetDatabase.LoadAssetAtPath<GameObject>(ChestPath);
         if (rebuild || oldChest == null || oldChest.GetComponent<Rigidbody>() == null || AssetDatabase.LoadAssetAtPath<GameObject>(ScrollPushPath) == null
-            || AssetDatabase.LoadAssetAtPath<GameObject>(StaffPath) == null || AssetDatabase.LoadAssetAtPath<GameObject>(SpotPath) == null)
+            || AssetDatabase.LoadAssetAtPath<GameObject>(StaffPath) == null || AssetDatabase.LoadAssetAtPath<GameObject>(SpotPath) == null || ItemsOutdated())
         {
             var wood = ProjectSetup.Mat("M_ChestWood", new Color(0.4f, 0.25f, 0.13f), null);
             var iron = ProjectSetup.Mat("M_DoorIron", new Color(0.17f, 0.17f, 0.19f), null);
@@ -53,6 +68,9 @@ public static class LootSetup
             var brass = ProjectSetup.Mat("M_SwordBrass", new Color(0.55f, 0.42f, 0.18f), null);
             var staffWood = ProjectSetup.Mat("M_StaffWood", new Color(0.3f, 0.19f, 0.1f), null);
             var orb = ProjectSetup.Mat("M_StaffOrb", new Color(0.55f, 0.3f, 0.95f), null);
+            var lightRib = ProjectSetup.Mat("M_ScrollLight", new Color(0.85f, 0.92f, 1f), null);
+            var revealRib = ProjectSetup.Mat("M_ScrollReveal", new Color(0.95f, 0.85f, 0.3f), null);
+            var boltRib = ProjectSetup.Mat("M_ScrollLightning", new Color(0.35f, 0.55f, 1f), null);
 
             // ---- Objetos: raíz con Rigidbody + un collider; las piezas sin collider. Pivote en el suelo; los largos,
             // tumbados a lo largo de su X.
@@ -88,7 +106,7 @@ public static class LootSetup
                 Part(r, PrimitiveType.Cube, "Guard", new Vector3(-0.185f, 0.02f, 0f), new Vector3(0.03f, 0.03f, 0.16f), brass);
                 Part(r, PrimitiveType.Cylinder, "Grip", new Vector3(-0.255f, 0.02f, 0f), new Vector3(0.03f, 0.06f, 0.03f), grip, new Vector3(0f, 0f, 90f));
                 Part(r, PrimitiveType.Sphere, "Pommel", new Vector3(-0.328f, 0.022f, 0f), new Vector3(0.045f, 0.045f, 0.045f), brass);
-            }), SwordPath);
+            }, 1f), SwordPath);
             Save(Item("PG_Loot_Staff", "Báculo", "staff", new Vector3(1.3f, 0.11f, 0.11f), 1.2f, r =>
             {
                 Part(r, PrimitiveType.Cylinder, "Shaft", new Vector3(-0.04f, 0.03f, 0f), new Vector3(0.04f, 0.575f, 0.04f), staffWood, new Vector3(0f, 0f, 90f));
@@ -97,7 +115,7 @@ public static class LootSetup
                 for (int i = 0; i < 3; i++)
                     Part(r, PrimitiveType.Cube, "Claw", new Vector3(0.56f, 0.055f, 0f) + Quaternion.Euler(i * 120f, 0f, 0f) * new Vector3(0f, 0.045f, 0f),
                          new Vector3(0.09f, 0.018f, 0.018f), brass, new Vector3(i * 120f, 0f, 0f));
-            }), StaffPath);
+            }, 1f), StaffPath);
 
             // ---- Botín suelto (sin collider: el objeto sale al colocarlo, de la tabla de botín).
             var spot = new GameObject("PG_LootSpot");
@@ -105,6 +123,9 @@ public static class LootSetup
             Save(spot, SpotPath);
             Save(Scroll("PG_Scroll_Firebolt", AssetDatabase.LoadAssetAtPath<Spell>(PlayerSetup.FireboltPath), paper, fire), ScrollFirePath);
             Save(Scroll("PG_Scroll_Push", AssetDatabase.LoadAssetAtPath<Spell>(PlayerSetup.PushPath), paper, push), ScrollPushPath);
+            Save(Scroll("PG_Scroll_Light", AssetDatabase.LoadAssetAtPath<Spell>(ExpeditionSetup.LightPath), paper, lightRib), ScrollLightPath);
+            Save(Scroll("PG_Scroll_Reveal", AssetDatabase.LoadAssetAtPath<Spell>(ExpeditionSetup.RevealPath), paper, revealRib), ScrollRevealPath);
+            Save(Scroll("PG_Scroll_Lightning", AssetDatabase.LoadAssetAtPath<Spell>(ExpeditionSetup.LightningPath), paper, boltRib), ScrollLightningPath);
 
             // ---- Cofre: pivote en el suelo, +Z = frente. Hueco por dentro (lo de dentro cae al fondo).
             var chest = new GameObject("PG_Chest");
@@ -177,7 +198,7 @@ public static class LootSetup
         }
         // Los nuevos (2026-12-16), si aún no están: se añaden sin tocar lo demás.
         bool added = false;
-        foreach (var (path, weight) in new[] { (CrownPath, 6), (SwordPath, 6), (StaffPath, 5) })
+        foreach (var (path, weight) in new[] { (CrownPath, 6), (SwordPath, 6), (StaffPath, 5), (ScrollLightPath, 10), (ScrollRevealPath, 8), (ScrollLightningPath, 10) })
         {
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             if (prefab == null || pool.entries.Any(e => e.prefab == prefab)) continue;
@@ -188,15 +209,17 @@ public static class LootSetup
         {
             EditorUtility.SetDirty(pool);
             AssetDatabase.SaveAssets();
-            Debug.Log("[Setup] Corona, espada y báculo añadidos a la tabla de botín.");
+            Debug.Log("[Setup] Objetos nuevos añadidos a la tabla de botín.");
         }
         return pool;
     }
 
-    static GameObject Item(string name, string display, string id, Vector3 size, float mass, System.Action<Transform> build)
+    static GameObject Item(string name, string display, string id, Vector3 size, float mass, System.Action<Transform> build, float scale = ItemScale)
     {
         var go = new GameObject(name);
         build(go.transform);
+        Grow(go.transform, scale);
+        size *= scale;
         var col = go.AddComponent<BoxCollider>();
         col.size = size;
         col.center = new Vector3(0f, size.y / 2f, 0f);
@@ -214,14 +237,22 @@ public static class LootSetup
         var go = new GameObject(name);
         Part(go.transform, PrimitiveType.Cylinder, "Roll", new Vector3(0f, 0.05f, 0f), new Vector3(0.1f, 0.2f, 0.1f), paper, new Vector3(0f, 0f, 90f));
         Part(go.transform, PrimitiveType.Cylinder, "Ribbon", new Vector3(0f, 0.05f, 0f), new Vector3(0.106f, 0.025f, 0.106f), ribbon, new Vector3(0f, 0f, 90f));
+        Grow(go.transform, ItemScale);
         var col = go.AddComponent<BoxCollider>();
-        col.size = new Vector3(0.42f, 0.1f, 0.1f);
-        col.center = new Vector3(0f, 0.05f, 0f);
+        col.size = new Vector3(0.42f, 0.1f, 0.1f) * ItemScale;
+        col.center = new Vector3(0f, 0.05f, 0f) * ItemScale;
         var rb = go.AddComponent<Rigidbody>();
         rb.mass = 0.15f;
         rb.interpolation = RigidbodyInterpolation.Interpolate;
         go.AddComponent<SpellPickup>().spell = spell;
         return go;
+    }
+
+    /// <summary>Agranda las piezas (posición y tamaño) respecto al pivote, que está en el suelo.</summary>
+    static void Grow(Transform root, float k)
+    {
+        if (Mathf.Approximately(k, 1f)) return;
+        foreach (Transform c in root) { c.localPosition *= k; c.localScale *= k; }
     }
 
     static GameObject Part(Transform parent, PrimitiveType type, string name, Vector3 pos, Vector3 scale, Material mat, Vector3 euler = default, bool collider = false)

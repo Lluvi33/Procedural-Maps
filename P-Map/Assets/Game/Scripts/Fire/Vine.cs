@@ -286,6 +286,22 @@ public class Vine : MonoBehaviour
         return IgniteRequest(this, k) ? 1 : 0;
     }
 
+    /// <summary>Agua (2026-12-16): apaga los nudos a ≤ 'radius' (los que ardían quedan quemados). Devuelve cuántos ardían.</summary>
+    public int Douse(Vector3 center, float radius)
+    {
+        if (_active <= 0) return 0;   // nada ardiendo (lo normal): no recorre los nudos
+        int out_ = 0;
+        for (int i = 0; i < _state.Length; i++)
+        {
+            if (_state[i] != 1 && _state[i] != 2) continue;
+            if ((_world[i] - center).sqrMagnitude > radius * radius) continue;
+            if (_state[i] == 2) { _state[i] = 3; out_++; } else _state[i] = 0;
+            _active--;
+            _dirty = true;
+        }
+        return out_;
+    }
+
     /// <summary>Prende un nudo (desde el host en online).</summary>
     public void IgniteNode(int node)
     {

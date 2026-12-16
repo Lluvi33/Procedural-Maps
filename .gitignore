@@ -32,3 +32,6 @@ P-Map/*.VC.db
 crashlytics-build.properties
 .DS_Store
 Thumbs.db
+
+# Logs de las partidas de prueba (los analiza Claude; no se suben)
+P-Map/[Pp]laytest/

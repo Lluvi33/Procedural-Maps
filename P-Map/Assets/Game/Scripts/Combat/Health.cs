@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-public enum DamageType { Generic, Fire, Crush, Explosion, Impact, Fall, Slash, Magic }
+public enum DamageType { Generic, Fire, Crush, Explosion, Impact, Fall, Slash, Magic, Pierce }
 
 /// <summary>Un golpe: cuánto, de qué tipo, dónde, con qué empuje y quién lo causó (puede ser un compañero: hay fuego amigo).</summary>
 [Serializable]
@@ -35,6 +35,8 @@ public class Health : MonoBehaviour
 
     [Min(1f)] public float max = 100f;
     public bool invulnerable;
+    [Tooltip("No le hace daño el fuego (el Cinder).")]
+    public bool immuneToFire;
 
     public event Action<Health, DamageInfo> Damaged;
     public event Action<Health, DamageInfo> Died;
@@ -48,7 +50,7 @@ public class Health : MonoBehaviour
     /// <summary>Intenta hacer daño (pasa por <see cref="DamageRequest"/>). Devuelve true si se aplicó o se pidió.</summary>
     public bool Damage(DamageInfo d)
     {
-        if (IsDead || invulnerable || d.amount <= 0f) return false;
+        if (IsDead || invulnerable || d.amount <= 0f || (immuneToFire && d.type == DamageType.Fire)) return false;
         return DamageRequest(this, d);
     }
 

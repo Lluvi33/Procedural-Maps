@@ -449,6 +449,10 @@ GameObject:
   - component: {fileID: 530812950}
   - component: {fileID: 530812953}
   - component: {fileID: 530812952}
+  - component: {fileID: 530812955}
+  - component: {fileID: 530812954}
+  - component: {fileID: 530812956}
+  - component: {fileID: 530812957}
   m_Layer: 0
   m_Name: MapBuilder
   m_TagString: Untagged
@@ -544,6 +548,7 @@ MonoBehaviour:
   fog: 1
   fogColor: {r: 0.02, g: 0.02, b: 0.03, a: 1}
   fogStartFraction: 0.5
+  externalFog: 0
 --- !u!114 &530812941
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -710,6 +715,19 @@ MonoBehaviour:
     snapRotation: 0
     wallGap: 0.35
     clearBox: {x: 0, y: 0, z: 0}
+  - name: WaterJar
+    prefab: {fileID: 7229327259132180969, guid: 9f182da042735e84c859eb55e1a7cb0d, type: 3}
+    count: 4
+    oneInStartRoom: 1
+    slot: 9
+    clearRadius: 0.3
+    inCorridors: 1
+    attractsOil: 0
+    atLootSlots: 0
+    perRoom: {x: 0, y: 0}
+    snapRotation: 0
+    wallGap: 0
+    clearBox: {x: 0, y: 0, z: 0}
   roomTag: Room
   solidsOnlyInRooms: 1
   solidsAgainstWalls: 1
@@ -848,8 +866,111 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::MonsterSpawner
   prefab: {fileID: 4346751881496636614, guid: addc880a5d8f2fa4bb56be3e11d4d9e7, type: 3}
   count: 1
+  secondPrefab: {fileID: 6149350508353368984, guid: 19894b4f2d1db964baa578cb11919d78, type: 3}
+  secondCount: 1
+  extraPrefabs:
+  - {fileID: 8937870364796197118, guid: be7f1585fa9a1e64a81f698577e922ad, type: 3}
   minHopsFromStart: 3
+  minDistanceFromStart: 30
   roomTag: Room
+--- !u!114 &530812954
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 530812936}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e80f297197bda4f4e9f1eda80db51fec, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PlaytestLogger
+  snapshotInterval: 2
+  perfInterval: 10
+  stuckSeconds: 3
+--- !u!114 &530812955
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 530812936}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8ccf73c290c38f94a89b5bf2dae66c1a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Expedition
+  questReward: 200
+  values:
+  - itemId: gold
+    value: 10
+  - itemId: gem
+    value: 25
+  - itemId: potion
+    value: 15
+  - itemId: crown
+    value: 60
+  - itemId: sword
+    value: 40
+  - itemId: staff
+    value: 50
+  defaultValue: 10
+  potionHeal: 30
+  chaliceMass: 14
+  deliverRadius: 3.5
+  goldMaterial: {fileID: 2100000, guid: a57720b842bfd2f4e86a4ee2ed4eaba5, type: 2}
+  woodMaterial: {fileID: 2100000, guid: ef4b1faffb9e1c94fa7d9740170bcb05, type: 2}
+  ironMaterial: {fileID: 2100000, guid: e2e674a4f9df7bd47959521b3b0b3ada, type: 2}
+  glowMaterial: {fileID: 2100000, guid: 5656ffdd451755341b036a8b56e8baa3, type: 2}
+--- !u!114 &530812956
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 530812936}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d9df1720708ef9947a37ad20ba8fe20a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::DistanceFog
+  fogShader: {fileID: 4800000, guid: 6bc49f2d393c5064bbfdb065a442a13c, type: 3}
+  fogStartDistance: 10
+  fogEndDistance: 18
+  fogColor: {r: 0.014, g: 0.01, b: 0.007, a: 1}
+  fogTransparents: 1
+  targetCamera: {fileID: 0}
+--- !u!114 &530812957
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 530812936}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f373e54d187e05542bdaa8aaa040e546, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::DungeonMechanics
+  trapCount: 7
+  spikePercent: 40
+  dartPercent: 30
+  releasePercent: 25
+  cageLootChance: 0.6
+  cagePlateChance: 0.35
+  cageLeverChance: 0.35
+  pool: {fileID: 11400000, guid: 10fb9718fafa54c408a3591561f2d442, type: 2}
+  mimicChance: 0.12
+  mimicAtLeastWith: 4
+  plateStone: {fileID: 2100000, guid: b58916a63a400bb4db48332ff7cc9589, type: 2}
+  holes: {fileID: 2100000, guid: 98b334f8b4227534aa5f1c7f8ffbd98c, type: 2}
+  iron: {fileID: 2100000, guid: e2e674a4f9df7bd47959521b3b0b3ada, type: 2}
+  wood: {fileID: 2100000, guid: ef4b1faffb9e1c94fa7d9740170bcb05, type: 2}
+  dart: {fileID: 2100000, guid: b2bc093c8ef031741ac5b8f3687ade58, type: 2}
+  charred: {fileID: 2100000, guid: 4d959943d9854af42830b1ef02551ce3, type: 2}
+  teeth: {fileID: 2100000, guid: 94469d0666f04b1438e92c4a841a6b3a, type: 2}
+  tongue: {fileID: 2100000, guid: c847885a60ff9d74ebb1b727f4616a1f, type: 2}
+  fireFx: {fileID: 8621904561066514194, guid: 7128921c62814db4990611f34e7629d3, type: 3}
 --- !u!1 &1080722382
 GameObject:
   m_ObjectHideFlags: 0
@@ -1140,6 +1261,9 @@ MonoBehaviour:
   testScrolls:
   - {fileID: 11400000, guid: 786fcb9778332a34cbb04f030be2a6d1, type: 2}
   - {fileID: 11400000, guid: 322d826bc90fb3f45a580e13048cfbc9, type: 2}
+  - {fileID: 11400000, guid: f9b295a66d663b94d907e2e247c33f85, type: 2}
+  - {fileID: 11400000, guid: ffec3f5f8b5ddb045802e842046659cf, type: 2}
+  - {fileID: 11400000, guid: 0979f09d201b9014496199de721a8474, type: 2}
   meleeName: Espada
   owner: {fileID: 0}
 --- !u!114 &1241094623
@@ -1600,6 +1724,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Health
   max: 100
   invulnerable: 0
+  immuneToFire: 0
 --- !u!114 &1901061307
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1643,6 +1768,7 @@ GameObject:
   - component: {fileID: 1961014228}
   - component: {fileID: 1961014230}
   - component: {fileID: 1961014229}
+  - component: {fileID: 1961014231}
   m_Layer: 0
   m_Name: HandTorch
   m_TagString: Untagged
@@ -1710,6 +1836,25 @@ MonoBehaviour:
   throwSpeed: 9
   dropSpeed: 1
   wallProbeRadius: 0.06
+--- !u!114 &1961014231
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1961014227}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 678fbb8ab7e9a50409da8719db766af2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TorchLighting
+  hand: {fileID: 0}
+  torchIntensity: 4
+  torchRange: 7
+  torchColor: {r: 1, g: 0.58, b: 0.28, a: 1}
+  torchShadowStrength: 1
+  ambientLighting: 0.06
+  controlAmbient: 1
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

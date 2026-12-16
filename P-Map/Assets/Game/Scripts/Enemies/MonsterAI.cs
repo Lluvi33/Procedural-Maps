@@ -83,6 +83,50 @@ public class MonsterAI : MonoBehaviour, IPushable
     public event Action<MonsterAI, State> StateChanged;
     /// <summary>Ha golpeado a algo (para sonidos, el gameplay...).</summary>
     public event Action<MonsterAI, Health> Struck;
+    /// <summary>Ha soltado un golpe (con cuántas cosas con vida ha acertado: 0 = fallo). Para el registro de pruebas.</summary>
+    public event Action<MonsterAI, int> Swung;
+    /// <summary>Empieza a empujar una puerta batiente (una vez por puerta y pasada).</summary>
+    public event Action<MonsterAI, SwingDoor> DoorPushed;
+    /// <summary>Por qué cambió de estado la última vez (para el registro de pruebas, PlaytestLogger).</summary>
+    public string Reason { get; private set; } = "inicio";
+    /// <summary>Congelado: no piensa ni se mueve (el Sentinel cuando alguien le mira). Sigue oyendo y sintiendo golpes.</summary>
+    public bool Frozen { get; set; }
+    SwingDoor _lastDoor;
+    float _lastDoorTime, _nextFlee;
+    /// <summary>Lo que ha empujado hace poco: su ruido al caer no le hace ir a investigar (2026-12-16, playtest: el Cinder
+    /// investigaba en bucle los golpes de lo que él mismo tiraba).</summary>
+    readonly List<(Rigidbody rb, float t)> _pushed = new List<(Rigidbody, float)>();
+    /// <summary>Sitios donde le ha hecho daño una trampa (2026-12-16, playtest 2: el golem y el Sentinel iban una y otra vez a
+    /// "investigar" el clic de una placa, la pisaban y los pinchos los mataron a los 37 y 43 s). Durante
+    /// <see cref="DangerMemory"/> s no va a investigar ruidos cerca de ellos (aprende).</summary>
+    readonly List<(Vector3 pos, float t)> _danger = new List<(Vector3, float)>();
+    public const float DangerMemory = 90f;
+
+    bool NearDanger(Vector3 p)
+    {
+        for (int i = _danger.Count - 1; i >= 0; i--)
+        {
+            if (Time.time - _danger[i].t > DangerMemory) { _danger.RemoveAt(i); continue; }
+            if (Flat(_danger[i].pos - p).magnitude < 3f) return true;
+        }
+        return false;
+    }
+
+    void MarkPushed(Rigidbody rb)
+    {
+        if (rb == null) return;
+        for (int i = _pushed.Count - 1; i >= 0; i--)
+            if (_pushed[i].rb == rb || Time.time - _pushed[i].t > 6f) _pushed.RemoveAt(i);
+        _pushed.Add((rb, Time.time));
+    }
+
+    bool PushedRecently(GameObject go)
+    {
+        var rb = go != null ? go.GetComponentInParent<Rigidbody>() : null;
+        if (rb == null) return false;
+        foreach (var p in _pushed) if (p.rb == rb && Time.time - p.t < 6f) return true;
+        return false;
+    }
 
     NavMeshAgent _agent;
     Health _health;
@@ -181,12 +225,17 @@ public class MonsterAI : MonoBehaviour, IPushable
     {
         if (Current == State.Dead || Current == State.GiveUp || !isActiveAndEnabled) return;
         if (e.source != null && e.source.transform.IsChildOf(transform)) return;
-        if ((e.position - transform.position).magnitude > hearingRadius * e.loudness) return;
+        float heard = (e.position - transform.position).magnitude;
+        if (heard > hearingRadius * e.loudness) return;
+        // Un ruido pegado a él (lo ha hecho él: un golpe, el clic de una placa que pisa) o de algo que ha tirado: no lo investiga.
+        // Tampoco los que vienen de donde le hizo daño una trampa (salvo los pasos de un jugador).
+        if (e.player == null && (heard < 3f || PushedRecently(e.source) || NearDanger(e.position))) return;
         if (Current == State.Chase || Current == State.Attack)
         {
             if (e.player != null && e.player == Target) _lastKnown = e.position;   // le sigue la pista, pero no "le ve"
             return;
         }
+        Reason = $"oye {e.kind} a {heard:0.0} m (fuerza {e.loudness:0.##}{(e.player != null ? ", de " + e.player.name : "")})";
         Investigate(e.position, e.player);
     }
 
@@ -194,12 +243,24 @@ public class MonsterAI : MonoBehaviour, IPushable
     {
         if (h.IsDead) return;
         var p = d.source != null ? d.source.GetComponentInParent<FirstPersonController>() : null;
+        Reason = $"recibe {d.amount:0.#} de {d.type}{(d.source != null ? " de " + d.source.name : "")} (vida {h.Current:0})";
+        // Fuego: se aparta (antes iba a "investigar" las brasas que le quemaban y se quedaba en ellas hasta morir).
+        if (d.type == DamageType.Fire) { FleeFire(d.point); return; }
+        // Trampa: recuerda el sitio y se aparta.
+        if (d.source != null && d.source.GetComponent<IMechanism>() != null)
+        {
+            _danger.Add((transform.position, Time.time));
+            _nextFlee = 0f;
+            FleeFire(d.source.transform.position);
+            return;
+        }
         if (p != null) StartChase(p.transform);
         else if (Current == State.Wander) Investigate(d.point, null);
     }
 
     void OnDied(Health h, DamageInfo d)
     {
+        Reason = $"muere por {d.type}{(d.source != null ? " de " + d.source.name : "")}";
         Set(State.Dead);
         if (_agent.enabled && _agent.isOnNavMesh) _agent.isStopped = true;
         _agent.enabled = false;
@@ -230,6 +291,27 @@ public class MonsterAI : MonoBehaviour, IPushable
         GoTo(where);
     }
 
+    /// <summary>Se aparta unos metros del fuego (si no está persiguiendo a alguien: entonces sigue, que ya se mueve).</summary>
+    void FleeFire(Vector3 firePoint)
+    {
+        if (Time.time < _nextFlee || Current == State.Chase || Current == State.Attack || Current == State.Dead) return;
+        _nextFlee = Time.time + 1.5f;
+        var away = Flat(transform.position - firePoint);
+        if (away.sqrMagnitude < 0.04f) away = -transform.forward;
+        away.Normalize();
+        for (int i = 0; i < 5; i++)
+        {
+            var dir = Quaternion.Euler(0f, (i % 2 == 0 ? 1 : -1) * i * 35f, 0f) * away;
+            if (!NavMesh.SamplePosition(transform.position + dir * 5f, out var hit, 2f, NavMesh.AllAreas)) continue;
+            Reason = "se aparta del peligro (fuego o trampa)";
+            Set(State.Wander);
+            _pauseUntil = -1f;
+            Goal = hit.position;
+            _agent.SetDestination(hit.position);
+            return;
+        }
+    }
+
     public void StartChase(Transform player)
     {
         if (Current == State.Dead || player == null) return;
@@ -253,6 +335,13 @@ public class MonsterAI : MonoBehaviour, IPushable
     {
         if (!Application.isPlaying || Current == State.Dead) return;
         if (!_agent.enabled || !_agent.isOnNavMesh) return;
+        if (Frozen)
+        {
+            if (!_agent.isStopped) _agent.isStopped = true;
+            _agent.velocity = Vector3.zero;
+            return;
+        }
+        if (_agent.isStopped && Current != State.Attack) _agent.isStopped = false;
         Step();
         PushDoors();
         if (_push.sqrMagnitude > 0.0001f)
@@ -269,13 +358,18 @@ public class MonsterAI : MonoBehaviour, IPushable
         // ¿Ve a alguien? (en GiveUp no hace caso)
         if (Current != State.GiveUp && Current != State.Chase && Current != State.Attack)
             foreach (var p in AlivePlayers())
-                if (p != null && CanSee(p.transform)) { StartChase(p.transform); break; }
+                if (p != null && CanSee(p.transform))
+                {
+                    Reason = $"ve a {p.name} a {Flat(p.transform.position - transform.position).magnitude:0.0} m";
+                    StartChase(p.transform);
+                    break;
+                }
 
         switch (Current)
         {
             case State.Wander:
             case State.GiveUp:
-                if (Current == State.GiveUp && StateTime > giveUpTime) { Set(State.Wander); break; }
+                if (Current == State.GiveUp && StateTime > giveUpTime) { Reason = $"se le pasa el enfado ({giveUpTime:0} s)"; Set(State.Wander); break; }
                 if (Arrived || !_agent.hasPath)
                 {
                     if (_pauseUntil < 0f) _pauseUntil = now + Mathf.Lerp(wanderPause.x, wanderPause.y, (float)_rng.NextDouble());
@@ -284,36 +378,37 @@ public class MonsterAI : MonoBehaviour, IPushable
                 break;
 
             case State.Investigate:
-                if (StateTime > 25f) { Set(State.Wander); break; }
+                if (StateTime > 25f) { Reason = "investigando 25 s sin llegar"; Set(State.Wander); break; }
                 if (Arrived)
                 {
                     if (!_searching) { _searching = true; _stateStart = now; }
                     transform.Rotate(0f, 90f * Time.deltaTime, 0f);   // mira alrededor
-                    if (StateTime > searchTime) Set(State.Wander);
+                    if (StateTime > searchTime) { Reason = "llega al ruido y no ve a nadie"; Set(State.Wander); }
                 }
                 break;
 
             case State.Chase:
-                if (Target == null || IsDead(Target)) { Target = null; Set(State.Wander); break; }
+                if (Target == null || IsDead(Target)) { Reason = "su objetivo ha muerto o ya no está"; Target = null; Set(State.Wander); break; }
                 SeesTarget = CanSee(Target);
                 if (SeesTarget) { _lastSeen = now; _lastKnown = Target.position; }
-                if (now - _chaseStart > maxChaseTime) { Set(State.GiveUp); PickWander(); break; }   // los golpes cuentan
-                if (now - _lastSeen > loseSightTime) { Investigate(_lastKnown, Target); break; }
+                if (now - _chaseStart > maxChaseTime) { Reason = $"persecución máxima ({maxChaseTime:0} s): se rinde"; Set(State.GiveUp); PickWander(); break; }   // los golpes cuentan
+                if (now - _lastSeen > loseSightTime) { Reason = $"le pierde de vista {loseSightTime:0} s: va a donde le vio"; Investigate(_lastKnown, Target); break; }
                 // Mientras le sigue la pista va a por él; cerca y de cara, le golpea.
                 if (now >= _nextRepath) { _nextRepath = now + 0.2f; GoTo(now - _lastSeen < 1f ? Target.position : _lastKnown); }
                 float dist = Flat(Target.position - transform.position).magnitude;
-                if (dist <= attackRange && now >= _nextAttack && (SeesTarget || dist < 1.4f)) { Set(State.Attack); _struck = false; }
+                if (dist <= attackRange && now >= _nextAttack && (SeesTarget || dist < 1.4f)) { Reason = $"a {dist:0.0} m: golpea"; Set(State.Attack); _struck = false; }
                 break;
 
             case State.Attack:
                 if (Target != null) Face(Target.position, 540f);
                 float t = StateTime;
                 AttackPhase = t < attackWindup ? t / attackWindup : 1f + Mathf.Clamp01((t - attackWindup) / attackRecover);
-                if (!_struck && t >= attackWindup) { _struck = true; Strike(); }
+                if (!_struck && t >= attackWindup) { _struck = true; Swung?.Invoke(this, Strike()); }
                 if (t >= attackWindup + attackRecover)
                 {
                     _nextAttack = now + attackCooldown;
                     _lastSeen = Mathf.Max(_lastSeen, now - loseSightTime * 0.5f);
+                    Reason = "termina el golpe";
                     Set(Target != null && !IsDead(Target) ? State.Chase : State.Wander);
                 }
                 break;
@@ -373,13 +468,15 @@ public class MonsterAI : MonoBehaviour, IPushable
             var key = h != null ? (UnityEngine.Object)h : rb != null ? rb : c;
             if (!Done.Add(key)) continue;
             var dir = (Flat(to).normalized + Vector3.up * 0.3f).normalized;
+            // Otro monstruo: no se hacen daño entre ellos (2026-12-16, playtest: "los enemigos se han matado entre sí"); solo lo aparta.
+            if (h != null && h != Health && h.GetComponent<MonsterAI>() != null) { h.GetComponent<MonsterAI>().Push(dir * attackPush); continue; }
             if (h != null && h != Health)
             {
                 Hazards.Hit(c, new DamageInfo(attackDamage, DamageType.Impact, p, dir * attackPush, gameObject));
                 Struck?.Invoke(this, h);
                 hits++;
             }
-            else if (rb != null && !rb.isKinematic) rb.AddForceAtPosition(dir * attackPush * 3f, p, ForceMode.Impulse);
+            else if (rb != null && !rb.isKinematic) { rb.AddForceAtPosition(dir * attackPush * 3f, p, ForceMode.Impulse); MarkPushed(rb); }
         }
         Done.Clear();
         Noise.Emit(transform.position, 1f, NoiseKind.Attack, gameObject);
@@ -398,9 +495,16 @@ public class MonsterAI : MonoBehaviour, IPushable
             var c = Overlap[i];
             if (c == null || c.transform.IsChildOf(transform)) continue;
             var door = c.GetComponentInParent<SwingDoor>();
-            if (door != null) { door.PushBy(c.ClosestPoint(center), Flat(v).normalized * Mathf.Max(doorPushSpeed, Flat(v).magnitude)); continue; }
+            if (door != null)
+            {
+                door.PushBy(c.ClosestPoint(center), Flat(v).normalized * Mathf.Max(doorPushSpeed, Flat(v).magnitude));
+                if (door != _lastDoor || Time.time - _lastDoorTime > 2f) DoorPushed?.Invoke(this, door);
+                _lastDoor = door;
+                _lastDoorTime = Time.time;
+                continue;
+            }
             var rb = c.attachedRigidbody;
-            if (rb != null && !rb.isKinematic && rb.mass < 80f) rb.AddForce(Flat(v).normalized * 60f, ForceMode.Force);
+            if (rb != null && !rb.isKinematic && rb.mass < 80f) { rb.AddForce(Flat(v).normalized * 60f, ForceMode.Force); MarkPushed(rb); }
         }
     }
 

@@ -44,6 +44,11 @@ public class FragileFloor : MonoBehaviour
     [Tooltip("Tamaño medio de los trozos (m). En agujeros grandes crece para no pasar de 'maxPieces'.")]
     public float pieceSize = 0.6f;
     [Min(1)] public int maxPieces = 96;
+    [Tooltip("Tope de trozos con física (2026-12-16, playtest: al hundirse la sala de 16 m² salían ~44 trozos + grava y el juego " +
+             "se quedó a 7 FPS varios segundos). Manda el más bajo de este y 'maxPieces'.")]
+    [Min(1)] public int pieceBudget = 24;
+    [Tooltip("Tope de piedrecitas.")]
+    [Min(0)] public int gravelBudget = 8;
     [Tooltip("Cuántos trozos se quedan en la sala de abajo. Los demás se deshacen a los pocos segundos: si no, el suelo de una sala " +
              "entera la dejaría llena de escombros.")]
     [Min(0)] public int keepPieces = 16;
@@ -396,7 +401,7 @@ public class FragileFloor : MonoBehaviour
         var rng = new PcgRandom(PcgRandom.Mix(_id >= 0 ? _id : Mathf.RoundToInt(transform.position.x * 7f + transform.position.z * 13f), 8100));
         var parent = debrisParent != null ? debrisParent : transform.parent;
         float area = Area;
-        float size = Mathf.Max(pieceSize, Mathf.Sqrt(area / maxPieces));
+        float size = Mathf.Max(pieceSize, Mathf.Sqrt(area / Mathf.Min(maxPieces, pieceBudget)));
         float strength = Mathf.Clamp(force / 12f, 0.3f, 1.5f);
 
         // Los trozos, un poco más pequeños que el agujero y separados entre sí: si no, se encajan como un arco y no caen.
@@ -409,7 +414,7 @@ public class FragileFloor : MonoBehaviour
             if (rng.Range(left) < keep) { keep--; continue; }   // se quedan 'keepPieces' al azar
             Pieces[i].GetComponent<FragileDebris>().lifetime = crumbleTime * (0.7f + rng.Range(600) / 1000f);
         }
-        int stones = Mathf.RoundToInt(gravel * Mathf.Clamp(area / 15f, 1f, 4f));
+        int stones = Mathf.Min(gravelBudget, Mathf.RoundToInt(gravel * Mathf.Clamp(area / 15f, 1f, 4f)));
         for (int i = 0; i < stones; i++) SpawnGravel(parent, center, strength, rng);
 
         Kill(_intact);

@@ -29,3 +29,9 @@ MonoBehaviour:
     weight: 6
   - prefab: {fileID: 3665506409330449732, guid: 746ac1b67bd52ec4680c1679a776978c, type: 3}
     weight: 5
+  - prefab: {fileID: 3447461521894189208, guid: 248b1f178a560ab48b71aaab43c069cb, type: 3}
+    weight: 10
+  - prefab: {fileID: 1117536691336452433, guid: 202e4582dceff3b45a9cc39339030269, type: 3}
+    weight: 8
+  - prefab: {fileID: 9137127619024433028, guid: f27b0ac21de1c1b4684e07e02a45aea0, type: 3}
+    weight: 10

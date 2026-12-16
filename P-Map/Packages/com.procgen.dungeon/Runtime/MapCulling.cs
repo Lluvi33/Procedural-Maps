@@ -22,6 +22,8 @@ namespace ProcGen
         public Color fogColor = new Color(0.02f, 0.02f, 0.03f);
         [Tooltip("Dónde empieza la niebla, en tanto por uno de viewDistance. 2026-12-16: 0,5 (antes 0,35: oscurecía desde los 11 m).")]
         [Range(0f, 1f)] public float fogStartFraction = 0.5f;
+        [Tooltip("Otro componente (DistanceFog) pone la niebla: aquí solo se ajusta el plano lejano de la cámara.")]
+        public bool externalFog;
 
         MapBuilder _builderField;
         MapBuilder _builder => _builderField != null ? _builderField : (_builderField = GetComponent<MapBuilder>());
@@ -61,8 +63,14 @@ namespace ProcGen
 
         void OnValidate() { if (Application.isPlaying) ApplyFog(); }
 
-        void ApplyFog()
+        public void ApplyFog()
         {
+            if (externalFog)
+            {
+                var c = viewer != null ? viewer.GetComponentInChildren<Camera>() : Camera.main;
+                if (c != null) c.farClipPlane = Mathf.Max(c.nearClipPlane + 1f, viewDistance + 2f);
+                return;
+            }
             RenderSettings.fog = fog;
             if (!fog) return;
             RenderSettings.fogMode = FogMode.Linear;

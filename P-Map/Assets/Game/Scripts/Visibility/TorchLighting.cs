@@ -34,6 +34,12 @@ public class TorchLighting : MonoBehaviour
     [Tooltip("Si se desmarca, no toca la luz ambiente (la deja a TorchOnlyLighting).")]
     public bool controlAmbient = true;
 
+    [Header("Lo pone el inventario (Visión / Oscuridad)")]
+    [Tooltip("Metros de más (o de menos) de alcance de la antorcha.")]
+    public float rangeBonus;
+    [Tooltip("Multiplica la luz ambiente.")]
+    public float ambientMultiplier = 1f;
+
     TorchItem _applied;
     TorchFlame _flame;
     Light _light;
@@ -69,12 +75,12 @@ public class TorchLighting : MonoBehaviour
         {
             if (_flame != null) _flame.baseIntensity = torchIntensity;   // TorchFlame hace el parpadeo sobre esto
             else _light.intensity = torchIntensity;
-            _light.range = torchRange;
+            _light.range = Mathf.Max(1f, torchRange + rangeBonus);
             _light.color = torchColor;
             if (_light.shadows == LightShadows.None) _light.shadows = LightShadows.Soft;
             _light.shadowStrength = torchShadowStrength;
         }
-        if (controlAmbient && !Mathf.Approximately(_appliedAmbient, ambientLighting)) ApplyAmbient();
+        if (controlAmbient && !Mathf.Approximately(_appliedAmbient, ambientLighting * ambientMultiplier)) ApplyAmbient();
     }
 
     void Capture(TorchItem t)
@@ -112,17 +118,18 @@ public class TorchLighting : MonoBehaviour
 
     void ApplyAmbient()
     {
-        _appliedAmbient = ambientLighting;
+        float amb = ambientLighting * ambientMultiplier;
+        _appliedAmbient = amb;
         var only = FindAnyObjectByType<TorchOnlyLighting>();
         if (only != null)
         {
-            only.baseLight = ambientLighting;
+            only.baseLight = amb;
             only.ApplyEnvironment();
         }
         else
         {
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = (new Color(0.8f, 0.87f, 1f) * ambientLighting).gamma;
+            RenderSettings.ambientLight = (new Color(0.8f, 0.87f, 1f) * amb).gamma;
             RenderSettings.reflectionIntensity = 0f;
         }
     }

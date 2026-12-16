@@ -91,6 +91,17 @@ public class MonsterAI : MonoBehaviour, IPushable
     public string Reason { get; private set; } = "inicio";
     /// <summary>Congelado: no piensa ni se mueve (el Sentinel cuando alguien le mira). Sigue oyendo y sintiendo golpes.</summary>
     public bool Frozen { get; set; }
+    /// <summary>
+    /// Lo lleva otro componente (rasgos del Gloom o el Snuffer, 2026-12-16): no decide nada (ni ve, ni oye), pero el agente
+    /// sigue andando a donde le manden (<see cref="MoveTo"/>) y empuja puertas.
+    /// </summary>
+    public bool Steered { get; set; }
+
+    [Header("Sentidos especiales (2026-12-16)")]
+    [Tooltip("Oír a quien persigue cuenta como verle (Listener, ciego: le persigue por el ruido).")]
+    public bool hearingIsSight;
+    [Tooltip("Nota a un jugador pegado a él aunque no le vea (m; 0 = no).")]
+    public float touchRange;
     SwingDoor _lastDoor;
     float _lastDoorTime, _nextFlee;
     /// <summary>Lo que ha empujado hace poco: su ruido al caer no le hace ir a investigar (2026-12-16, playtest: el Cinder
@@ -230,9 +241,14 @@ public class MonsterAI : MonoBehaviour, IPushable
         // Un ruido pegado a él (lo ha hecho él: un golpe, el clic de una placa que pisa) o de algo que ha tirado: no lo investiga.
         // Tampoco los que vienen de donde le hizo daño una trampa (salvo los pasos de un jugador).
         if (e.player == null && (heard < 3f || PushedRecently(e.source) || NearDanger(e.position))) return;
+        if (Steered) return;
         if (Current == State.Chase || Current == State.Attack)
         {
-            if (e.player != null && e.player == Target) _lastKnown = e.position;   // le sigue la pista, pero no "le ve"
+            if (e.player != null && e.player == Target)
+            {
+                _lastKnown = e.position;   // le sigue la pista, pero no "le ve"...
+                if (hearingIsSight) _lastSeen = Time.time;   // ...salvo el que no ve (Listener)
+            }
             return;
         }
         Reason = $"oye {e.kind} a {heard:0.0} m (fuerza {e.loudness:0.##}{(e.player != null ? ", de " + e.player.name : "")})";
@@ -321,6 +337,37 @@ public class MonsterAI : MonoBehaviour, IPushable
         if (Current != State.Chase && Current != State.Attack) { _chaseStart = Time.time; Set(State.Chase); }
     }
 
+    /// <summary>Que ande hasta 'where' a 'speed' m/s (para quien lo lleva con <see cref="Steered"/>).</summary>
+    public bool MoveTo(Vector3 where, float speed)
+    {
+        _agent.speed = speed;
+        return GoTo(where);
+    }
+
+    /// <summary>Se aparta 'dist' m de 'from' (probando varias direcciones). Devuelve si encontró sitio.</summary>
+    public bool MoveAway(Vector3 from, float dist, float speed)
+    {
+        var away = Flat(transform.position - from);
+        if (away.sqrMagnitude < 0.04f) away = -transform.forward;
+        away.Normalize();
+        for (int i = 0; i < 7; i++)
+        {
+            var dir = Quaternion.Euler(0f, (i % 2 == 0 ? 1 : -1) * ((i + 1) / 2) * 35f, 0f) * away;
+            if (!NavMesh.SamplePosition(transform.position + dir * dist, out var hit, 2f, NavMesh.AllAreas)) continue;
+            if ((hit.position - from).sqrMagnitude < (transform.position - from).sqrMagnitude) continue;
+            if (MoveTo(hit.position, speed)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Que vuelva a merodear (al soltarlo un rasgo).</summary>
+    public void ResumeWander(string why)
+    {
+        Reason = why;
+        Set(State.Wander);
+        _pauseUntil = -1f;
+    }
+
     bool GoTo(Vector3 where)
     {
         if (!_agent.enabled || !_agent.isOnNavMesh) return false;
@@ -342,7 +389,7 @@ public class MonsterAI : MonoBehaviour, IPushable
             return;
         }
         if (_agent.isStopped && Current != State.Attack) _agent.isStopped = false;
-        Step();
+        if (!Steered) Step();
         PushDoors();
         if (_push.sqrMagnitude > 0.0001f)
         {
@@ -358,7 +405,7 @@ public class MonsterAI : MonoBehaviour, IPushable
         // ¿Ve a alguien? (en GiveUp no hace caso)
         if (Current != State.GiveUp && Current != State.Chase && Current != State.Attack)
             foreach (var p in AlivePlayers())
-                if (p != null && CanSee(p.transform))
+                if (p != null && (CanSee(p.transform) || (touchRange > 0f && !p.IsDead && Flat(p.transform.position - transform.position).magnitude <= touchRange)))
                 {
                     Reason = $"ve a {p.name} a {Flat(p.transform.position - transform.position).magnitude:0.0} m";
                     StartChase(p.transform);

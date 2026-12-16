@@ -45,8 +45,11 @@ public class PlayerNoise : MonoBehaviour
         if (_bar != null) _bar.Casted -= OnCast;
     }
 
-    void OnSwing(HandSword s, int hits) => Noise.Emit(transform.position + Vector3.up, attackLoudness, NoiseKind.Attack, gameObject, transform);
-    void OnCast(SpellBar b, Spell s) => Noise.Emit(transform.position + Vector3.up, attackLoudness, NoiseKind.Attack, gameObject, transform);
+    [Tooltip("Lo pone el inventario (Sigilo ×0,5, Atracción ×2). 1 = normal.")]
+    public float loudnessMultiplier = 1f;
+
+    void OnSwing(HandSword s, int hits) => Noise.Emit(transform.position + Vector3.up, attackLoudness * loudnessMultiplier, NoiseKind.Attack, gameObject, transform);
+    void OnCast(SpellBar b, Spell s) => Noise.Emit(transform.position + Vector3.up, attackLoudness * loudnessMultiplier, NoiseKind.Attack, gameObject, transform);
 
     void Update()
     {
@@ -65,12 +68,12 @@ public class PlayerNoise : MonoBehaviour
             if (_step <= 0f)
             {
                 _step = stepInterval;
-                Noise.Emit(transform.position, stepLoudness, NoiseKind.Step, gameObject, transform);
+                Noise.Emit(transform.position, stepLoudness * loudnessMultiplier, NoiseKind.Step, gameObject, transform);
             }
         }
         else if (!grounded) _fall = Mathf.Max(_fall, -v.y);
         if (grounded && !_wasGrounded && _fall >= landSpeed)
-            Noise.Emit(transform.position, stepLoudness, NoiseKind.Step, gameObject, transform);
+            Noise.Emit(transform.position, stepLoudness * loudnessMultiplier, NoiseKind.Step, gameObject, transform);
         if (grounded) _fall = 0f;
         _wasGrounded = grounded;
     }

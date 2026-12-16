@@ -870,6 +870,10 @@ MonoBehaviour:
   secondCount: 1
   extraPrefabs:
   - {fileID: 8937870364796197118, guid: be7f1585fa9a1e64a81f698577e922ad, type: 3}
+  - {fileID: 5919646177441814508, guid: d2883036d4377224a8167443cd9e2a07, type: 3}
+  - {fileID: 1598828463271537000, guid: f68ce651a2dd3944386aca420f3df007, type: 3}
+  - {fileID: 4575629432763926261, guid: cc4f06fa4d33eb0429fc3e22bae5d7d1, type: 3}
+  randomTotal: 2
   minHopsFromStart: 3
   minDistanceFromStart: 30
   roomTag: Room
@@ -1641,6 +1645,7 @@ GameObject:
   - component: {fileID: 1901061306}
   - component: {fileID: 1901061307}
   - component: {fileID: 1901061308}
+  - component: {fileID: 1901061309}
   m_Layer: 0
   m_Name: Player
   m_TagString: Player
@@ -1663,6 +1668,16 @@ MonoBehaviour:
   cameraPivot: {fileID: 1241094617}
   walkSpeed: 4
   runSpeed: 7
+  speedMultiplier: 1
+  invertMovement: 0
+  maxStamina: 100
+  runCost: 20
+  jumpCost: 12
+  staminaRegen: 18
+  regenDelay: 0.8
+  recoverTo: 30
+  staminaCostMultiplier: 1
+  staminaRegenMultiplier: 1
   jumpHeight: 1.1
   gravity: -20
   mouseSensitivity: 0.1
@@ -1760,6 +1775,23 @@ MonoBehaviour:
   stepLoudness: 1
   attackLoudness: 1
   landSpeed: 4
+  loudnessMultiplier: 1
+--- !u!114 &1901061309
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1901061302}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 16acaace6c508de41b4842f682d4961b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Inventory
+  capacity: 12
+  comfortableWeight: 6
+  slowPerKg: 0.025
+  maxSlow: 0.35
 --- !u!1 &1961014227
 GameObject:
   m_ObjectHideFlags: 0
@@ -1858,6 +1890,8 @@ MonoBehaviour:
   torchShadowStrength: 1
   ambientLighting: 0.03
   controlAmbient: 1
+  rangeBonus: 0
+  ambientMultiplier: 1
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

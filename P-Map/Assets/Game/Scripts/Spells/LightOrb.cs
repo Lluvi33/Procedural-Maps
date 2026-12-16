@@ -3,6 +3,11 @@ using UnityEngine;
 /// <summary>El orbe del pergamino de Luz: sigue al lanzador (arriba a la derecha), alumbra y se apaga parpadeando al final.</summary>
 public class LightOrb : MonoBehaviour
 {
+    /// <summary>Orbes encendidos (el Gloom huye de ellos).</summary>
+    public static readonly System.Collections.Generic.List<LightOrb> All = new System.Collections.Generic.List<LightOrb>();
+    void OnEnable() { if (!All.Contains(this)) All.Add(this); }
+    void OnDisable() => All.Remove(this);
+
     Transform _eye;
     Light _light;
     float _end, _intensity, _duration;

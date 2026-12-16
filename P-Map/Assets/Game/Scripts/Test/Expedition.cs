@@ -63,8 +63,11 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
     public int Secured { get; private set; }
     public bool QuestDone { get; private set; }
     public bool Ended { get; private set; }
-    public int BagValue { get { int v = 0; foreach (var b in _bag) v += b.value; return v; } }
-    public int BagCount => _bag.Count;
+    // 2026-12-16: si el jugador tiene bolsa (Inventory), es esta: con capacidad, peso, objetos que se sueltan y lo maldito vale más.
+    Inventory Bag => _builder != null && _builder.player != null ? _builder.player.GetComponent<Inventory>() : null;
+    public int BagValue { get { var inv = Bag; if (inv != null) return inv.Value; int v = 0; foreach (var b in _bag) v += b.value; return v; } }
+    public int BagCount => Bag != null ? Bag.Items.Count : _bag.Count;
+    void ClearBag() { _bag.Clear(); var inv = Bag; if (inv != null) inv.Clear(); }
     public float RunTime => Time.time - _runStart;
     public QuestItem Chalice { get; private set; }
     public GuildChest Chest { get; private set; }
@@ -100,7 +103,7 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
     {
         if (Run > 0 && !Ended) PlaytestLog.Write("BUCLE", $"Expedición {Run} abandonada (mapa nuevo con F5/F6): se pierde la bolsa ({BagValue} oro).");
         Run++;
-        _bag.Clear();
+        ClearBag();
         Secured = 0;
         QuestDone = false;
         Ended = false;
@@ -142,8 +145,9 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
             PlaytestLog.Write("BUCLE", $"Poción bebida: vida {before:0} → {h.Current:0}.");
             return;
         }
-        int v = ValueOf(item.itemId);
-        _bag.Add((item.displayName, v));
+        int v = Mathf.RoundToInt(ValueOf(item.itemId) * item.ValueMultiplier);
+        var inv = who != null ? who.GetComponentInParent<Inventory>() : null;
+        if (inv != null) inv.Add(item, v); else _bag.Add((item.displayName, v));
         _runLooted += v;
         PlaytestLog.Write("BUCLE", $"Botín: {item.displayName} (+{v}) en el módulo {_builder.ModuleIndexAt(item.transform.position)}. Bolsa: {BagValue} oro, {BagCount} objetos.");
     }
@@ -157,7 +161,7 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
         {
             Secured += v;
             PlaytestLog.Write("BUCLE", $"Entrega en el cofre: {BagCount} objetos, {v} oro. Asegurado en esta expedición: {Secured}.");
-            _bag.Clear();
+            ClearBag();
         }
         CheckChalice(Chest != null ? Chest.transform.position : transform.position);
     }
@@ -195,7 +199,7 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
         GuildGold += total;
         string cause = d.source != null ? $"{d.type} de {d.source.name}" : d.type.ToString();
         PlaytestLog.Write("BUCLE", $"Muere en la expedición {Run} a los {RunTime:0} s ({cause}). Pierde la bolsa: {lost} oro. Se queda lo asegurado: {total}. Gremio: {GuildGold}.");
-        _bag.Clear();
+        ClearBag();
         End($"HAS MUERTO ({cause})\n\nBolsa perdida: {lost} oro\nAsegurado: {Secured}   ·   Encargo: {(QuestDone ? "+" + questReward : "no")}\n\nGremio: {GuildGold} oro\nTiempo: {RunTime:0} s");
     }
 

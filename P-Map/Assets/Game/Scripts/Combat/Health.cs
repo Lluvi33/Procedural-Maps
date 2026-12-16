@@ -54,10 +54,17 @@ public class Health : MonoBehaviour
         return DamageRequest(this, d);
     }
 
+    /// <summary>Cambia el daño que llega (objetos benditos/malditos del inventario, 2026-12-16). Cantidad ≤ 0 = no pasa nada.</summary>
+    public Func<DamageInfo, DamageInfo> modifyIncoming;
+    /// <summary>Si devuelve true, el golpe mortal le deja a 1 de vida (bendición Salvación).</summary>
+    public Func<DamageInfo, bool> preventDeath;
+
     public void ApplyDamage(DamageInfo d)
     {
         if (IsDead) return;
+        if (modifyIncoming != null) { d = modifyIncoming(d); if (d.amount <= 0f) return; }
         _current = Mathf.Max(0f, Current - d.amount);
+        if (_current <= 0f && preventDeath != null && preventDeath(d)) _current = 1f;
         Damaged?.Invoke(this, d);
         if (_current <= 0f)
         {

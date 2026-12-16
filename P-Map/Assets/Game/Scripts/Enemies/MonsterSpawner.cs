@@ -24,6 +24,9 @@ public class MonsterSpawner : MonoBehaviour, IGeneratedOrder
     [Min(0)] public int secondCount = 1;
     [Tooltip("Más tipos, uno de cada (2026-12-16: el Sentinel). Después de los dos primeros: no cambian dónde salen.")]
     public List<MonsterAI> extraPrefabs = new List<MonsterAI>();
+    [Tooltip("Si es > 0: en cada mapa salen solo estos monstruos, de tipos distintos elegidos al azar entre todos (prefab, " +
+             "secondPrefab y extraPrefabs). 2026-12-16: \"solo 2 monstruos al azar de los que hay\". 0 = todos (count + secondCount + uno de cada extra).")]
+    [Min(0)] public int randomTotal = 2;
     [Tooltip("Módulos (salas y pasillos) que hay que cruzar como mínimo desde la sala inicial hasta su sala.")]
     [Min(0)] public int minHopsFromStart = 3;
     [Tooltip("Distancia en línea recta mínima a la sala inicial (m). 2026-12-16, playtest: con 3 módulos salía a 21 m, oía los " +
@@ -70,10 +73,24 @@ public class MonsterSpawner : MonoBehaviour, IGeneratedOrder
         var far = rooms.FindAll(m => Vector3.Distance(Center(m), startPos) >= minDistanceFromStart);
         if (far.Count > 0) rooms = far;
         if (rooms.Count == 0) for (int m = 1; m < n; m++) if (b.Shapes[layout.modules[m].def].def.HasTag(roomTag)) rooms.Add(m);
-        int total = count + secondCount + extraPrefabs.Count;
-        for (int i = 0; i < total && rooms.Count > 0; i++)
+        var kinds = new List<MonsterAI>();
+        if (randomTotal > 0)
         {
-            var kind = i < count ? prefab : i < count + secondCount ? secondPrefab : extraPrefabs[i - count - secondCount];
+            // 'randomTotal' tipos distintos al azar entre todos.
+            var pool = new List<MonsterAI>();
+            foreach (var k in new[] { prefab, secondPrefab }) if (k != null && !pool.Contains(k)) pool.Add(k);
+            foreach (var k in extraPrefabs) if (k != null && !pool.Contains(k)) pool.Add(k);
+            for (int k = 0; k < randomTotal && pool.Count > 0; k++) { int pick = rng.Range(pool.Count); kinds.Add(pool[pick]); pool.RemoveAt(pick); }
+        }
+        else
+        {
+            for (int k = 0; k < count; k++) kinds.Add(prefab);
+            for (int k = 0; k < secondCount; k++) kinds.Add(secondPrefab);
+            kinds.AddRange(extraPrefabs);
+        }
+        for (int i = 0; i < kinds.Count && rooms.Count > 0; i++)
+        {
+            var kind = kinds[i];
             if (kind == null) continue;
             int m = rooms[rng.Range(rooms.Count)];
             var shape = b.Shapes[layout.modules[m].def];
@@ -99,12 +116,22 @@ public class MonsterSpawner : MonoBehaviour, IGeneratedOrder
         return false;
     }
 
+    int _nextExtra;
+
     void Update()
     {
         if (!Application.isPlaying || Keyboard.current == null) return;
         if (Keyboard.current.f9Key.wasPressedThisFrame) BringNearPlayer(10f);
         if (Keyboard.current.f10Key.wasPressedThisFrame) BringNearPlayer(10f, secondPrefab);   // pruebas: el Cinder
-        if (Keyboard.current.f11Key.wasPressedThisFrame && extraPrefabs.Count > 0) BringNearPlayer(10f, extraPrefabs[0]);   // el Sentinel
+        // Los extra (Sentinel, Gloom, Snuffer, Listener...): cada F11, el siguiente.
+        if (Keyboard.current.f11Key.wasPressedThisFrame && extraPrefabs.Count > 0)
+        {
+            for (int i = 0; i < extraPrefabs.Count; i++)
+            {
+                var kind = extraPrefabs[_nextExtra++ % extraPrefabs.Count];
+                if (kind != null && BringNearPlayer(10f, kind)) break;
+            }
+        }
     }
 
     /// <summary>Pruebas: pone el primer monstruo vivo a ~'distance' m del jugador, en un sitio al que se llega andando.</summary>
@@ -114,6 +141,14 @@ public class MonsterSpawner : MonoBehaviour, IGeneratedOrder
         MonsterAI mon = null;
         string want = kind != null ? kind.name : prefab != null ? prefab.name : null;
         foreach (var m in Monsters) if (m != null && m.Current != MonsterAI.State.Dead && (want == null || m.name.StartsWith(want + "_"))) { mon = m; break; }
+        // Si ese tipo no ha salido en este mapa (salen 2 al azar), se crea para la prueba.
+        var make = kind != null ? kind : prefab;
+        if (mon == null && make != null && b.player != null && b.MapRoot != null)
+        {
+            mon = Instantiate(make, b.player.position, Quaternion.identity, b.MapRoot);
+            mon.name = $"{make.name}_{Monsters.Count:00}";
+            Monsters.Add(mon);
+        }
         if (mon == null || b.player == null) return false;
         var p = b.player.position;
         for (int i = 0; i < 24; i++)

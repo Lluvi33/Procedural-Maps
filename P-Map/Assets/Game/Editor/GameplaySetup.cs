@@ -418,7 +418,8 @@ public static class GameplaySetup
             b.Generate(seed);
             maps++;
             var layout = b.CurrentLayout;
-            if (spawner.Monsters.Count < spawner.count) Fail($"semilla {seed}: {spawner.Monsters.Count} monstruos");
+            int expected = spawner.randomTotal > 0 ? spawner.randomTotal : spawner.count;
+            if (spawner.Monsters.Count < expected) Fail($"semilla {seed}: {spawner.Monsters.Count} monstruos");
             foreach (var m in spawner.Monsters)
             {
                 monsters++;
@@ -606,8 +607,15 @@ public static class GameplaySetup
         b.Generate(4242);
         yield return 1f;
         var spawner = b.GetComponent<MonsterSpawner>();
-        var mon = spawner.Monsters.FirstOrDefault();
-        if (mon == null) { PFail("no hay monstruo"); yield break; }
+        var first = spawner.Monsters.FirstOrDefault();
+        if (first == null) { PFail("no hay monstruo"); yield break; }
+        // Solo un golem nuevo donde salió el primero: los demás (salen 2 al azar) harían ruido y estorbarían.
+        var at = first.transform.position;
+        foreach (var other in MonsterAI.All.ToList()) if (other != null) other.gameObject.SetActive(false);
+        var mon = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(GolemPath).GetComponent<MonsterAI>(), at, first.transform.rotation, b.MapRoot);
+        mon.Place(at);
+        mon.Health.invulnerable = true;   // que no lo mate una trampa mientras merodea (pasó en una prueba)
+        yield return 0.2f;
         var player = b.player;
         var fpc = player.GetComponent<FirstPersonController>();
         var hp = player.GetComponent<Health>();
@@ -728,6 +736,7 @@ public static class GameplaySetup
         }
 
         // 8. Muere.
+        mon.Health.invulnerable = false;
         mon.Health.Damage(new DamageInfo(1000f, DamageType.Generic, mon.transform.position, Vector3.zero, player.gameObject));
         yield return 0.5f;
         if (mon.Current != MonsterAI.State.Dead) PFail("no muere");

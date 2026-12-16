@@ -12,6 +12,52 @@ public class FirstPersonController : MonoBehaviour, IPushable
     public Transform cameraPivot;
     public float walkSpeed = 4f;
     public float runSpeed = 7f;
+    [Tooltip("Lo pone el inventario (peso, Ligereza, Pesadez). 1 = normal.")]
+    public float speedMultiplier = 1f;
+    [Tooltip("Controles invertidos (maldición Confusión).")]
+    public bool invertMovement;
+
+    [Header("Stamina (2026-12-16, petición: \"stamina limitada\")")]
+    [Min(1f)] public float maxStamina = 100f;
+    [Tooltip("Gasto por segundo corriendo (100 / 20 = 5 s de carrera seguida).")]
+    public float runCost = 20f;
+    public float jumpCost = 12f;
+    [Tooltip("Recuperación por segundo sin correr.")]
+    public float staminaRegen = 18f;
+    [Tooltip("Segundos sin correr antes de empezar a recuperar.")]
+    public float regenDelay = 0.8f;
+    [Tooltip("Al vaciarla no se puede correr hasta tener esto.")]
+    public float recoverTo = 30f;
+    [Tooltip("Lo pone el inventario (bendición Vigor: ×0,6 por objeto).")]
+    public float staminaCostMultiplier = 1f;
+    [Tooltip("Lo pone el inventario (Vigor: ×1,25 por objeto).")]
+    public float staminaRegenMultiplier = 1f;
+
+    float _stamina = -1f, _regenAt;
+    /// <summary>Stamina actual (0 - maxStamina).</summary>
+    public float Stamina { get { if (_stamina < 0f) _stamina = maxStamina; return _stamina; } }
+    /// <summary>Se ha vaciado y aún no ha recuperado 'recoverTo': no puede correr.</summary>
+    public bool Exhausted { get; private set; }
+    public bool IsRunning { get; private set; }
+
+    /// <summary>Gasta stamina (correr, saltar; público para los tests). Devuelve si había.</summary>
+    public bool SpendStamina(float amount)
+    {
+        float cost = amount * staminaCostMultiplier;
+        if (Stamina <= 0f || Exhausted) return false;
+        _stamina = Mathf.Max(0f, Stamina - cost);
+        _regenAt = Time.time + regenDelay;
+        if (_stamina <= 0f) Exhausted = true;
+        return true;
+    }
+
+    /// <summary>Recupera stamina durante 'dt' (público para los tests).</summary>
+    public void RegenStamina(float dt)
+    {
+        if (Time.time < _regenAt) return;
+        _stamina = Mathf.Min(maxStamina, Stamina + staminaRegen * staminaRegenMultiplier * dt);
+        if (Exhausted && _stamina >= recoverTo) Exhausted = false;
+    }
     public float jumpHeight = 1.1f;
     public float gravity = -20f;
     public float mouseSensitivity = 0.1f;
@@ -185,15 +231,24 @@ public class FirstPersonController : MonoBehaviour, IPushable
                 (kb.dKey.isPressed ? 1f : 0f) - (kb.aKey.isPressed ? 1f : 0f),
                 (kb.wKey.isPressed ? 1f : 0f) - (kb.sKey.isPressed ? 1f : 0f));
             if (input.sqrMagnitude > 1f) input.Normalize();
+            if (invertMovement) input = -input;
         }
-        float speed = IsCrouching ? crouchSpeed : kb.leftShiftKey.isPressed ? runSpeed : walkSpeed;
+        // Correr gasta stamina; sin ella (o agotado) se anda.
+        IsRunning = !dead && !IsCrouching && kb.leftShiftKey.isPressed && input.sqrMagnitude > 0.01f && !Exhausted && Stamina > 0f;
+        if (IsRunning) SpendStamina(runCost * Time.deltaTime);
+        else RegenStamina(Time.deltaTime);
+        float speed = (IsCrouching ? crouchSpeed : IsRunning ? runSpeed : walkSpeed) * speedMultiplier;
         Vector3 move = (transform.right * input.x + transform.forward * input.y) * speed;
 
         bool grounded = _cc.isGrounded;
         if (grounded)
         {
             if (_verticalSpeed < 0f) _verticalSpeed = -2f;
-            if (!dead && !IsCrouching && kb.spaceKey.wasPressedThisFrame) _verticalSpeed = Mathf.Sqrt(jumpHeight * -2f * gravity);
+            if (!dead && !IsCrouching && kb.spaceKey.wasPressedThisFrame && Stamina >= jumpCost * staminaCostMultiplier && !Exhausted)
+            {
+                SpendStamina(jumpCost);
+                _verticalSpeed = Mathf.Sqrt(jumpHeight * -2f * gravity);
+            }
         }
         _verticalSpeed += gravity * Time.deltaTime;
 
@@ -236,5 +291,18 @@ public class FirstPersonController : MonoBehaviour, IPushable
     {
         Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
         Cursor.visible = !locked;
+    }
+
+    /// <summary>Barra de stamina encima de la barra de objetos (solo si no está llena; roja si está agotado).</summary>
+    void OnGUI()
+    {
+        if (!InputLocked || IsDead || Stamina >= maxStamina - 0.01f) return;
+        float w = 260f, x = (Screen.width - w) * 0.5f, y = Screen.height - 96f;
+        var old = GUI.color;
+        GUI.color = new Color(0f, 0f, 0f, 0.6f);
+        GUI.DrawTexture(new Rect(x - 1f, y - 1f, w + 2f, 8f), Texture2D.whiteTexture);
+        GUI.color = Exhausted ? new Color(0.85f, 0.2f, 0.15f, 0.9f) : new Color(0.85f, 0.85f, 0.35f, 0.9f);
+        GUI.DrawTexture(new Rect(x, y, w * Stamina / maxStamina, 6f), Texture2D.whiteTexture);
+        GUI.color = old;
     }
 }

@@ -34,6 +34,15 @@ public class DistanceFog : MonoBehaviour
     [Tooltip("Niebla también en transparentes y partículas (niebla de Unity con los mismos valores).")]
     public bool fogTransparents = true;
 
+    [Header("Lejos se pierde definición (2026-12-16)")]
+    [Tooltip("Desenfoque con la distancia: las siluetas se difuminan antes de desaparecer (0 = nada; 1 ≈ 2,5 px dentro de la niebla).")]
+    [Range(0f, 1f)] public float distanceSoftening = 0.6f;
+    [Tooltip("Pérdida de color con la distancia, antes de que se la coma la niebla (0 = nada).")]
+    [Range(0f, 1f)] public float distanceDesaturation = 0.5f;
+    [Tooltip("El plano lejano de la cámara justo detrás del final de la niebla: lo que no usa la niebla de Unity (partículas " +
+             "del fuego, emisivos transparentes) tampoco se ve más allá.")]
+    public bool clipBeyondFog = true;
+
     [Tooltip("Cámara con niebla. Vacío = la cámara con tag MainCamera.")]
     public Camera targetCamera;
 
@@ -44,6 +53,7 @@ public class DistanceFog : MonoBehaviour
     static readonly int FogRangeId = Shader.PropertyToID("_FogRange");
     static readonly int FogColorId = Shader.PropertyToID("_FogColorLin");
     static readonly int FogFrustumId = Shader.PropertyToID("_FogFrustum");
+    static readonly int FogSoftId = Shader.PropertyToID("_FogSoft");
 
     /// <summary>Niebla de Unity sin efecto (factor 1): z·0 + 1.</summary>
     static readonly Vector4 NoFog = new Vector4(0f, 0f, 0f, 1f);
@@ -108,6 +118,7 @@ public class DistanceFog : MonoBehaviour
         {
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = fogColor;
+            if (clipBeyondFog) cam.farClipPlane = Mathf.Max(cam.nearClipPlane + 1f, fogEndDistance + 1f);
         }
     }
 
@@ -125,6 +136,7 @@ public class DistanceFog : MonoBehaviour
         _material.SetVector(FogRangeId, new Vector4(start, 1f / (end - start), 0f, 0f));
         _material.SetVector(FogColorId, QualitySettings.activeColorSpace == ColorSpace.Linear ? fogColor.linear : fogColor);
         _material.SetVector(FogFrustumId, new Vector4(tanY * cam.aspect, tanY, 0f, 0f));
+        _material.SetVector(FogSoftId, new Vector4(distanceSoftening * 2.5f, distanceDesaturation, 0f, 0f));
         data.scriptableRenderer.EnqueuePass(_fogPass);
 
         if (fogTransparents)

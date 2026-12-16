@@ -272,9 +272,11 @@ public static class DoorSetup
         d.SetTarget(0f, 1000f);
         Run(5);
         var front = d.transform.position + Vector3.forward * 0.1f + Vector3.up * 1f;
-        d.PushBy(front, Vector3.back * 4f);   // anda hacia -Z a 4 m/s, a 0,95 m de la bisagra
+        d.PushBy(front, Vector3.back * 4f);   // anda hacia -Z a 4 m/s, en el centro de la puerta
         if (!d.Free || d.AngularSpeed <= 0f) Fail($"empujarla andando no la mueve (vel. {d.AngularSpeed:0})");
-        float tip = d.AngularSpeed * Mathf.Deg2Rad * 0.95f;
+        // Velocidad de la hoja donde empuja (a la distancia real de la bisagra: 1,25 m con la puerta de 2,6; antes 0,95).
+        var arm = front - d.hinge.position; arm.y = 0f;
+        float tip = d.AngularSpeed * Mathf.Deg2Rad * arm.magnitude;
         if (tip < 4f) Fail($"empujada a 4 m/s, la hoja va a {tip:0.0} m/s (frenaría al jugador)");
         Run(25);
         float pushed = d.Angle;

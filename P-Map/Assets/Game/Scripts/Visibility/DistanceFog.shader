@@ -22,6 +22,7 @@ Shader "Hidden/ProcGen/DistanceFog"
             float4 _FogRange;     // x = inicio (m), y = 1 / (fin - inicio)
             float4 _FogColorLin;  // color de niebla en lineal
             float4 _FogFrustum;   // x = tan(medio FOV horizontal), y = tan(medio FOV vertical)
+            float4 _FogSoft;      // x = desenfoque máximo (píxeles), y = desaturación máxima
 
             half4 Frag(Varyings input) : SV_Target
             {
@@ -36,6 +37,22 @@ Shader "Hidden/ProcGen/DistanceFog"
                 float dist = length(posVS);
 
                 float fog = saturate((dist - _FogRange.x) * _FogRange.y);
+
+                // Lejos se pierde definición: las siluetas se difuminan (4 muestras en diagonal, más separadas cuanto más
+                // niebla) y el color se apaga antes de que lo cubra la niebla. Cerca (fog = 0) queda igual.
+                float r = fog * _FogSoft.x;
+                if (r > 0.05)
+                {
+                    float2 t = _BlitTexture_TexelSize.xy * r;
+                    half3 blur = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_LinearClamp, uv + float2( t.x,  t.y)).rgb
+                               + SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_LinearClamp, uv + float2(-t.x,  t.y)).rgb
+                               + SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_LinearClamp, uv + float2( t.x, -t.y)).rgb
+                               + SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_LinearClamp, uv + float2(-t.x, -t.y)).rgb;
+                    col.rgb = lerp(col.rgb, blur * 0.25, saturate(fog * 1.5));
+                }
+                half luma = dot(col.rgb, half3(0.2126, 0.7152, 0.0722));
+                col.rgb = lerp(col.rgb, luma.xxx, fog * _FogSoft.y);
+
                 col.rgb = lerp(col.rgb, _FogColorLin.rgb, fog);
                 return col;
             }

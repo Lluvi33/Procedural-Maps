@@ -30,7 +30,7 @@ public class TorchLighting : MonoBehaviour
     [Header("Oscuridad ambiental")]
     [Tooltip("Ambient Lighting: luz donde no llega ningún fuego (energía lineal). 0,06 ≈ 6-8 % de una pared a 2 m de la antorcha. " +
              "Se escribe en TorchOnlyLighting.baseLight. 0 = negro total.")]
-    [Range(0f, 0.3f)] public float ambientLighting = 0.06f;
+    [Range(0f, 0.3f)] public float ambientLighting = 0.03f;   // 2026-12-16 tarde: 0,03 (con 0,06 y paredes blancas se veía casi todo)
     [Tooltip("Si se desmarca, no toca la luz ambiente (la deja a TorchOnlyLighting).")]
     public bool controlAmbient = true;
 

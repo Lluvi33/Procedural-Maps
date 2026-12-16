@@ -7,6 +7,9 @@ using UnityEngine;
 /// - Golpe (<see cref="MonsterAI.AttackPhase"/>): por código, después del Animator: levanta los dos brazos por encima de la
 ///   cabeza y los baja de golpe, inclinando el cuerpo.
 /// - Muerto: el modelo cae de bruces.
+/// - Brazos recogidos (2026-12-16): el golem viene con los brazos abiertos (3,2 m de ancho a 2,4 de alto) y no cabía por
+///   las puertas de 2,6 m. Se calculan con el esqueleto los grados que hay que bajarlos (sobre el eje de delante) para
+///   que queden a <see cref="armSpread"/>° de la vertical, y se aplican siempre (algo menos al correr).
 /// Los huesos se buscan por nombre (Spine, Spine2, LeftArm, RightArm, Head); si no están, eso no se anima.
 /// </summary>
 [RequireComponent(typeof(MonsterAI))]
@@ -19,6 +22,10 @@ public class MonsterRig : MonoBehaviour
     public float clipSpeed = 3.2f;
     [Tooltip("Ángulo de los brazos arriba al preparar el golpe (grados).")]
     public float raiseAngle = 150f;
+    [Tooltip("Brazos recogidos: grados respecto a la vertical (hacia fuera) en reposo.")]
+    public float armSpread = 4f;
+    [Tooltip("Antebrazos doblados hacia dentro en reposo (grados): los puños quedan delante de los muslos, no a los lados.")]
+    public float elbowBend = 35f;
 
     MonsterAI _ai;
     Transform[] _bones = new Transform[0];
@@ -29,9 +36,16 @@ public class MonsterRig : MonoBehaviour
     Vector3 _modelPos;
     Quaternion _modelRot;
     Health _health;
+    float _tuckL, _tuckR, _bendL, _bendR;
+    Transform _leftHand, _rightHand;
+    bool _init;
 
-    void Awake()
+    void Awake() => Init();
+
+    void Init()
     {
+        if (_init) return;
+        _init = true;
         _ai = GetComponent<MonsterAI>();
         _health = GetComponent<Health>();
         if (model == null && transform.childCount > 0) model = transform.GetChild(0);
@@ -48,6 +62,49 @@ public class MonsterRig : MonoBehaviour
         _leftArm = Find(model, "LeftArm");
         _rightArm = Find(model, "RightArm");
         _head = Find(model, "Head", true);
+        _leftHand = Find(model, "LeftHand");
+        _rightHand = Find(model, "RightHand");
+        var endL = Find(model, "LeftHand_end") ?? _leftHand;
+        var endR = Find(model, "RightHand_end") ?? _rightHand;
+        _tuckL = Tuck(_leftArm, endL, -1f);
+        _tuckR = Tuck(_rightArm, endR, 1f);
+        _bendL = Bend(_leftHand, endL, _tuckL, -1f);
+        _bendR = Bend(_rightHand, endR, _tuckR, 1f);
+    }
+
+    /// <summary>Grados (sobre el eje de delante del monstruo) que hay que girar el brazo para dejarlo a armSpread° de la vertical.</summary>
+    float Tuck(Transform arm, Transform end, float side)
+    {
+        if (arm == null || end == null) return 0f;
+        var f = transform.forward;
+        var d = Vector3.ProjectOnPlane(end.position - arm.position, f);
+        if (d.sqrMagnitude < 1e-6f) return 0f;
+        var target = Quaternion.AngleAxis(side * armSpread, f) * Vector3.down;   // un poco hacia fuera de su lado
+        // SignedAngle gira al revés que AngleAxis (comprobado con el golem: con el signo directo abría más los brazos).
+        return -Vector3.SignedAngle(d, target, f);
+    }
+
+    /// <summary>Antebrazo: tras recoger el brazo ('armTuck'), lo que hay que girarlo para que apunte hacia dentro (elbowBend°).</summary>
+    float Bend(Transform hand, Transform end, float armTuck, float side)
+    {
+        if (hand == null || end == null || hand == end) return 0f;
+        var f = transform.forward;
+        var d = Quaternion.AngleAxis(armTuck, f) * Vector3.ProjectOnPlane(end.position - hand.position, f);
+        if (d.sqrMagnitude < 1e-6f) return 0f;
+        var target = Quaternion.AngleAxis(-side * elbowBend, f) * Vector3.down;   // hacia el centro del cuerpo
+        return -Vector3.SignedAngle(d, target, f);
+    }
+
+    /// <summary>Recoge los brazos 'k' (0-1). Público para los tests (fuera de Play no hay Awake ni LateUpdate).</summary>
+    public void TuckArms(float k)
+    {
+        Init();
+        var f = transform.forward;
+        if (_leftArm != null) _leftArm.rotation = Quaternion.AngleAxis(_tuckL * k, f) * _leftArm.rotation;
+        if (_rightArm != null) _rightArm.rotation = Quaternion.AngleAxis(_tuckR * k, f) * _rightArm.rotation;
+        // Antebrazos: siguen girando hacia el cuerpo (mismo sentido que al recoger el brazo).
+        if (_leftHand != null) _leftHand.rotation = Quaternion.AngleAxis(_bendL * k, f) * _leftHand.rotation;
+        if (_rightHand != null) _rightHand.rotation = Quaternion.AngleAxis(_bendR * k, f) * _rightHand.rotation;
     }
 
     void OnEnable() { if (_health != null) _health.Damaged += OnHit; }
@@ -88,6 +145,7 @@ public class MonsterRig : MonoBehaviour
             _bones[i].localRotation = Quaternion.Slerp(_rest[i], cur, _move);
         }
 
+        TuckArms(1f - 0.4f * _move);
         var right = transform.right;
         // Respiración (parado) y sacudida al recibir un golpe.
         _hit = Mathf.MoveTowards(_hit, 0f, dt * 3f);

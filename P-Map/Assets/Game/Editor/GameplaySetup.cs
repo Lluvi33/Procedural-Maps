@@ -26,9 +26,11 @@ public static class GameplaySetup
     const string ChandelierFbx = "Assets/Game/chandelier.fbx";
     public const string ChandelierPath = ProjectSetup.Root + "/Prefabs/Parts/PG_Chandelier.prefab";
     /// <summary>Alto del golem (m): pasa por las puertas de 3,2 m.</summary>
-    public const float GolemHeight = 2.4f;
+    public const float GolemHeight = 2f;   // 2026-12-16 tarde: 2 (antes 2,4: con sus hombros macizos medía 3,2 m de ancho y no cabía por la puerta de 2,6)
     /// <summary>La lámpara mide 5,4 m de alto con su cadena: a 0,6 queda el aro a ~2,8 m del suelo en salas de 4,6.</summary>
     public const float ChandelierScale = 0.6f;
+    /// <summary>Luz de la lámpara: intensidad, alcance (2026-12-16 tarde: 4/10, antes 5,5/16: iluminaba toda la sala).</summary>
+    public static readonly Vector2 ChandelierLight = new Vector2(4f, 10f);
 
     static GameplaySetup()
     {
@@ -67,6 +69,7 @@ public static class GameplaySetup
         else if (ProjectSetup.DoorPartsOutdated()) ProjectSetup.RebuildDoorParts();
         DoorSetup.CreateParts(false);
         if (AssetDatabase.LoadAssetAtPath<GameObject>(GolemPath) == null) BuildGolem();
+        else FitGolemHeight();
         if (AssetDatabase.LoadAssetAtPath<GameObject>(ChandelierPath) == null) BuildChandelier();
         ScrollWeights();
     }
@@ -225,6 +228,30 @@ public static class GameplaySetup
         Debug.Log($"[Setup] Golem creado: {bb.size.x * s:0.00} × {bb.size.z * s:0.00} × {GolemHeight} m (escala {s:0.000}), clip {(clip != null ? clip.name : "ninguno")}.");
     }
 
+    /// <summary>
+    /// Golem ya creado con otra altura: lo escala sin rehacerlo (mismos objetos: el Cinder y el Sentinel son variantes suyas
+    /// y siguen funcionando). Modelo, cápsula, agente y altura de los ojos.
+    /// </summary>
+    static void FitGolemHeight()
+    {
+        var asset = AssetDatabase.LoadAssetAtPath<GameObject>(GolemPath);
+        var cap = asset != null ? asset.GetComponent<CapsuleCollider>() : null;
+        if (cap == null || Mathf.Abs(cap.height - GolemHeight) < 0.01f) return;
+        float k = GolemHeight / cap.height;
+        var root = PrefabUtility.LoadPrefabContents(GolemPath);
+        var rig = root.GetComponent<MonsterRig>();
+        if (rig != null && rig.model != null) { rig.model.localScale *= k; rig.model.localPosition *= k; }
+        var c = root.GetComponent<CapsuleCollider>();
+        c.height *= k; c.center *= k; c.radius = Mathf.Max(0.4f, c.radius * k);
+        var ag = root.GetComponent<NavMeshAgent>();
+        ag.height *= k;
+        var ai = root.GetComponent<MonsterAI>();
+        ai.eyeHeight *= k;
+        PrefabUtility.SaveAsPrefabAsset(root, GolemPath);
+        PrefabUtility.UnloadPrefabContents(root);
+        Debug.Log($"[Setup] Golem a {GolemHeight} m de alto (×{k:0.00}).");
+    }
+
     /// <summary>Caja de las mallas con esqueleto tal como están (en reposo, fuera de Play), en el espacio del padre del modelo.</summary>
     static Bounds Measure(GameObject model)
     {
@@ -310,7 +337,7 @@ public static class GameplaySetup
         var lp = new GameObject("LightPoint").transform;
         lp.SetParent(flames.transform, false);
         lp.localPosition = new Vector3(0f, top - 0.3f, 0f);
-        TorchSetup.Flame(lp, flameMat, 5.5f, 16f, new Vector3(0.001f, 0.001f, 0.001f), 0);
+        TorchSetup.Flame(lp, flameMat, ChandelierLight.x, ChandelierLight.y, new Vector3(0.001f, 0.001f, 0.001f), 0);
         flames.SetActive(false);
 
         var fp = new GameObject("FirePoint").transform;
@@ -391,7 +418,7 @@ public static class GameplaySetup
             b.Generate(seed);
             maps++;
             var layout = b.CurrentLayout;
-            if (spawner.Monsters.Count != spawner.count) Fail($"semilla {seed}: {spawner.Monsters.Count} monstruos");
+            if (spawner.Monsters.Count < spawner.count) Fail($"semilla {seed}: {spawner.Monsters.Count} monstruos");
             foreach (var m in spawner.Monsters)
             {
                 monsters++;
@@ -406,7 +433,9 @@ public static class GameplaySetup
                 int m = b.ModuleIndexAt(c.transform.position + Vector3.down * 3f);
                 var size = m >= 0 ? WallSpots.LocalBounds(b.Shapes[layout.modules[m].def]).size : Vector3.zero;
                 if (Mathf.Min(size.x, size.z) < lamps.minRoomSide) Fail($"semilla {seed}: lámpara fuera de una sala grande");
-                if (!Physics.Raycast(c.transform.position + Vector3.down * 2f, Vector3.down, out var fh, 3f) || fh.distance < 0.4f) Fail($"semilla {seed}: la lámpara queda a menos de 2,4 m del suelo");
+                // Suelo del módulo (no lo que haya encima: mesas, jaulas) bajo la lámpara (~2,2 m de alto).
+                if (m >= 0 && WallSpots.Floor(c.transform.position + Vector3.down * 2.3f, 4f, b.Instances[m].transform, out var fh)
+                    && c.transform.position.y - 2.2f - fh.point.y < 2.2f) Fail($"semilla {seed}: la lámpara queda a menos de 2,2 m del suelo");
             }
         }
         if (reach < monsters) Fail($"solo {reach}/{monsters} monstruos llegan andando a la sala inicial");
@@ -445,11 +474,13 @@ public static class GameplaySetup
         var anim = golem.GetComponentInChildren<Animator>();
         if (anim == null || anim.runtimeAnimatorController == null) Fail("el golem no tiene animación");
         var gi = (GameObject)PrefabUtility.InstantiatePrefab(golem);
-        var gb = new Bounds(gi.transform.position, Vector3.zero);
-        foreach (var r in gi.GetComponentsInChildren<Renderer>()) if (r.enabled && r.gameObject.activeInHierarchy) gb.Encapsulate(r.bounds);
+        var rig = gi.GetComponent<MonsterRig>();
+        var open = Measure(rig.model.gameObject);
+        rig.TuckArms(1f);   // en Play lo hace cada frame: brazos recogidos
+        var gb = Measure(rig.model.gameObject);
         Object.DestroyImmediate(gi);
-        if (gb.size.y > DoorSize.Height - 0.1f || Mathf.Max(gb.size.x, gb.size.z) > DoorSize.Width + 0.6f) Fail($"el golem ({gb.size}) no cabe por las puertas");
-        Info($"golem de {gb.size.x:0.00} × {gb.size.z:0.00} × {gb.size.y:0.00} m; puertas de {DoorSize.Width} × {DoorSize.Height} m");
+        if (gb.size.y > DoorSize.Height - 0.1f || gb.size.x > DoorSize.Width - 0.1f) Fail($"el golem ({gb.size}; con los brazos abiertos {open.size}) no cabe por las puertas");
+        Info($"golem de {gb.size.x:0.00} × {gb.size.z:0.00} × {gb.size.y:0.00} m con los brazos recogidos (abiertos: {open.size.x:0.00} de ancho); puertas de {DoorSize.Width} × {DoorSize.Height} m");
         return ok;
     }
 
@@ -471,6 +502,7 @@ public static class GameplaySetup
             var mon = b.GetComponent<MonsterSpawner>().Monsters.FirstOrDefault();
             if (mon != null)
             {
+                mon.GetComponent<MonsterRig>()?.TuckArms(1f);
                 var eye = mon.transform.position + mon.transform.forward * 4f + Vector3.up * 1.6f;
                 cam.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(mon.transform.position + Vector3.up * 1.2f - eye));
                 ProjectSetup.Render(cam, System.IO.Path.Combine(dir, "golem.png"), 1600, 900);

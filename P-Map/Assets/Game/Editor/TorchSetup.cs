@@ -20,11 +20,14 @@ public static class TorchSetup
     // Luz de cada fuego: x = intensidad, y = alcance (m). 2026-12-09 se subieron (más área; el brasero, más):
     // antes pared 3/9, mano 2,4/9 y brasero 4/11. 2026-12-16 otra vez (petición: "reduce la oscuridad general y aumenta el
     // área de iluminación de los calderos"): pared 3,6/13 → 4,2/15, mano 2,8/12 → 3,2/14, brasero 6,5/18 → 9/26.
-    public static readonly Vector2 WallLight = new Vector2(4.2f, 15f), HandLight = new Vector2(3.2f, 14f), BrazierLight = new Vector2(9f, 26f);
+    // 2026-12-16 (tarde, tras probarlo: "la visibilidad es una mierda, se ve casi todo y las antorchas no sirven"): las luces
+    // fijas, cortas, para que la antorcha del jugador sea la que importa: pared 2,5/8, brasero 5/12 (la de mano la pone
+    // TorchLighting: 4/7).
+    public static readonly Vector2 WallLight = new Vector2(2.5f, 8f), HandLight = new Vector2(3.2f, 14f), BrazierLight = new Vector2(5f, 12f);
     /// <summary>Valores de antes (UpgradeFlames pasa los prefabs que sigan con alguno de ellos a los de ahora).</summary>
-    static readonly Vector2[] OldWallLights = { new Vector2(3f, 9f), new Vector2(3.6f, 13f) },
+    static readonly Vector2[] OldWallLights = { new Vector2(3f, 9f), new Vector2(3.6f, 13f), new Vector2(4.2f, 15f) },
         OldHandLights = { new Vector2(2.4f, 9f), new Vector2(2.8f, 12f) },
-        OldBrazierLights = { new Vector2(4f, 11f), new Vector2(6.5f, 18f) };
+        OldBrazierLights = { new Vector2(4f, 11f), new Vector2(6.5f, 18f), new Vector2(9f, 26f) };
     /// <summary>Antorcha objeto (mano o suelo): tope de luz sobre lo más cercano (TorchFlame.maxSurfaceLight).
     /// Con 5 (primera prueba) la pared pegada se veía lavada; con 2 queda naranja.</summary>
     public const float HandSurfaceLight = 2f;

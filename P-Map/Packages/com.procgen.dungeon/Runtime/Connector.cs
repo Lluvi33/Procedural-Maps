@@ -60,7 +60,7 @@ namespace ProcGen
         }
 
         /// <summary>Medio ancho del hueco (m).</summary>
-        public float HalfWidth => type == ConnectorType.Large ? 2f : 1f;
+        public float HalfWidth => type == ConnectorType.Large ? 2f : DoorSize.Width / 2f;
 
         void OnDrawGizmos()
         {

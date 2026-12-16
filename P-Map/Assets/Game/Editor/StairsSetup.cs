@@ -80,7 +80,7 @@ public static class StairsSetup
         landing.center = new Vector3(cx, Rise - 0.1f, StairEnd - run / 2f) - Corner;
         landing.size = new Vector3(W, 0.2f, run);
 
-        // Conectores en el centro de cada hueco (puertas de 2 m, como las de los pasillos).
+        // Conectores en el centro de cada hueco (la escalera tiene los extremos abiertos: el hueco de 2,6 m es todo su ancho libre).
         Connector("Conn_Bottom_S", new Vector3(cx, 0f, 0f), Vector3.back);
         Connector("Conn_Top_N", new Vector3(cx, Rise, Length), Vector3.forward);
         void Connector(string name, Vector3 pos, Vector3 dir)

@@ -213,7 +213,9 @@ public sealed class WalkCheck
             if (z.t == null) continue;
             var l = z.t.InverseTransformPoint(pos);
             var con = z.t.GetComponent<Connector>();
-            float hx = z.door ? 1.2f : 1.1f, hz = z.door ? 2.2f : 1.3f;
+            // Con puertas de 2,6 m (DoorSize; antes 2 m: 1,1/1,2 y 1,3/2,2).
+            float half = DoorSize.Width / 2f;
+            float hx = half + (z.door ? 0.2f : 0.1f), hz = z.door ? DoorSize.Width - 0.1f + 0.2f : 1.4f;
             if (con != null && con.type == ConnectorType.Large) hx = 2.1f;   // unión ancha de pasillos (4 m)
             if (Mathf.Abs(l.x) <= hx + radius && Mathf.Abs(l.z) <= hz + radius) return true;
         }

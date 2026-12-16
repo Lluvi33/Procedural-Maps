@@ -7,7 +7,8 @@ using UnityEngine;
 /// Las jaulas de suelo las pone el PropPlacer (entrada "Cage", contra la pared). Determinista: flujo Mix(seed, 8600 + attempt).
 /// La cornamusa (donde se quema la cuerda) nunca queda junto a una puerta ni a un fuego, encendido o no: la cuerda no empieza ardiendo.
 /// Debajo no hay ninguna puerta: al caer no cierra el paso.
-/// Salas cuyo suelo se hunde (2026-12-14): en torno al 60 % (<see cref="fragileRoomChance"/>) llevan una jaula entera encima
+/// Salas cuyo suelo se hunde (2026-12-14): en torno al 90 % (<see cref="fragileRoomChance"/>; 60 % hasta el 2026-12-16, petición:
+/// "las que cuelgan, que tengan mayor probabilidad de estar en una sala con suelo rompible") llevan una jaula entera encima
 /// de la zona frágil y sin brasero debajo (al caer puede hundir el suelo); las demás, ninguna. Ni esas salas ni las de debajo
 /// de un agujero entran en el reparto normal.
 /// </summary>
@@ -22,16 +23,16 @@ public class HangingCagePlacer : MonoBehaviour, IGeneratedOrder
     [Tooltip("Jaulas colgadas por mapa (como mucho una por sala).")]
     [Min(0)] public int count = 3;
     [Tooltip("Cuerda entre el techo y la jaula (m).")]
-    public float ropeToCeiling = 0.7f;
+    public float ropeToCeiling = 0.65f;
     [Tooltip("Altura libre mínima bajo la jaula (m): se pasa por debajo.")]
     public float minClearance = 2.2f;
     [Tooltip("Altura de la cornamusa en la pared, donde se ata la cuerda (m): al alcance de la antorcha.")]
     public float cleatHeight = 1.7f;
     [Tooltip("Separación de la jaula con las paredes (m).")]
-    public float wallMargin = 1.3f;
+    public float wallMargin = 1.5f;
     public string roomTag = "Room";
     [Tooltip("Probabilidad de que una sala cuyo suelo se hunde lleve una jaula colgada encima de la zona frágil.")]
-    [Range(0f, 1f)] public float fragileRoomChance = 0.6f;
+    [Range(0f, 1f)] public float fragileRoomChance = 0.9f;
 
     public List<HangingCage> Cages { get; } = new List<HangingCage>();
 

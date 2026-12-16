@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c192960c6a3697142bdb2757e640d665, type: 3}
   m_Name: MS_Greybox
   m_EditorClassIdentifier: ProcGen.Runtime::ProcGen.ModuleSet
-  version: 8
+  version: 9
   startModule: {fileID: 11400000, guid: 552f03521a6208e4597e0574cc5d5768, type: 2}
   modules:
   - {fileID: 11400000, guid: 1b6494579ebea0945a71935809514852, type: 2}

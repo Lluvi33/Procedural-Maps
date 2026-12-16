@@ -12,12 +12,25 @@ public static class DoorSetup
     public const string SwingPath = "Assets/ProcGen/Prefabs/Parts/PG_SwingDoor.prefab";
     public const string GuillotinePath = "Assets/ProcGen/Prefabs/Parts/PG_Guillotine.prefab";
 
-    // Hueco de puerta: 2 × 2,5 m; el marco (PG_DoorFrame) deja libre de x = -0,98 a 0,98 y hasta y = 2,48.
-    const float InnerHalfW = 0.98f;
-    const float InnerH = 2.48f;
+    // Hueco de puerta: DoorSize (2,6 × 3,2 m desde el 2026-12-16; antes 2 × 2,5); el marco (PG_DoorFrame) deja libre
+    // de x = -1,28 a 1,28 y hasta y = 3,18.
+    const float InnerHalfW = DoorSize.Width / 2f - 0.02f;
+    const float InnerH = DoorSize.Height - 0.02f;
+    const float LeafW = InnerHalfW * 2f - 0.06f;   // hoja: 2,5 m
+    const float LeafH = InnerH - 0.06f;
+
+    /// <summary>¿Las puertas ya creadas son de otro tamaño de hueco?</summary>
+    static bool Outdated()
+    {
+        var sw = AssetDatabase.LoadAssetAtPath<GameObject>(SwingPath);
+        var door = sw != null ? sw.GetComponent<SwingDoor>() : null;
+        var leaf = door != null ? door.leaf : null;
+        return leaf != null && Mathf.Abs(leaf.size.x * leaf.transform.localScale.x - LeafW) > 0.05f;
+    }
 
     public static void CreateParts(bool rebuild)
     {
+        if (!rebuild && Outdated()) { rebuild = true; Debug.Log($"[Setup] Puertas para huecos de {DoorSize.Width} × {DoorSize.Height} m: rehaciendo batiente y guillotina."); }
         if (!rebuild && AssetDatabase.LoadAssetAtPath<GameObject>(SwingPath) != null && AssetDatabase.LoadAssetAtPath<GameObject>(GuillotinePath) != null)
         {
             TorchSetup.UpgradeFlameFx(GuillotinePath, TorchSetup.RopeFx);   // cuerdas con fuego de partículas (2026-12-09)
@@ -33,16 +46,18 @@ public static class DoorSetup
         var swing = new GameObject("PG_SwingDoor");
         var hinge = new GameObject("Hinge").transform;
         hinge.SetParent(swing.transform, false);
-        hinge.localPosition = new Vector3(-0.95f, 0f, 0f);
+        hinge.localPosition = new Vector3(-LeafW / 2f, 0f, 0f);
         var hingeRb = hinge.gameObject.AddComponent<Rigidbody>();
         hingeRb.isKinematic = true;
         hingeRb.interpolation = RigidbodyInterpolation.Interpolate;
-        var leaf = Box(hinge, "Leaf", new Vector3(0.95f, 1.23f, 0f), new Vector3(1.9f, 2.42f, 0.06f), wood, true);
-        foreach (float y in new[] { 0.45f, 1.95f })
-            Box(hinge, "Band", new Vector3(0.95f, y, 0f), new Vector3(1.86f, 0.08f, 0.075f), iron, false);
+        var leaf = Box(hinge, "Leaf", new Vector3(LeafW / 2f, 0.04f + LeafH / 2f, 0f), new Vector3(LeafW, LeafH, 0.06f), wood, true);
+        foreach (float y in new[] { 0.45f, LeafH / 2f + 0.05f, LeafH - 0.4f })
+            Box(hinge, "Band", new Vector3(LeafW / 2f, y, 0f), new Vector3(LeafW - 0.04f, 0.08f, 0.075f), iron, false);
         foreach (float z in new[] { 0.06f, -0.06f })
-            Box(hinge, "Handle", new Vector3(1.72f, 1.05f, z), new Vector3(0.05f, 0.18f, 0.04f), iron, false);
+            Box(hinge, "Handle", new Vector3(LeafW - 0.18f, 1.05f, z), new Vector3(0.05f, 0.18f, 0.04f), iron, false);
         var sd = swing.AddComponent<SwingDoor>();
+        // Hoja de 2,5 m (antes 1,9): con 20 kg gira con un golpe como la de antes con 35 (inercia m·L²/3 parecida).
+        sd.mass = 20f;
         var header = Box(swing.transform, "Header", new Vector3(0f, sd.headerBottom + 0.5f, 0f), new Vector3(InnerHalfW * 2f + 0.44f, 1f, 0.3f), wood, false);
         header.SetActive(false);
         sd.header = header.transform;
@@ -63,13 +78,14 @@ public static class DoorSetup
         var gateCol = gate.gameObject.AddComponent<BoxCollider>();
         gateCol.center = new Vector3(0f, InnerH / 2f, 0f);
         gateCol.size = new Vector3(InnerHalfW * 2f, InnerH, gd.gateDepth);
-        for (int i = 0; i < 9; i++)
+        int bars = Mathf.RoundToInt((InnerHalfW * 2f - 0.2f) / 0.22f) + 1;
+        for (int i = 0; i < bars; i++)
         {
-            float x = -0.88f + i * 0.22f;
+            float x = -(InnerHalfW - 0.1f) + i * (InnerHalfW * 2f - 0.2f) / (bars - 1);
             Box(gate, "Bar", new Vector3(x, InnerH / 2f, 0f), new Vector3(0.05f, InnerH, 0.05f), iron, false);
             Box(gate, "Spike", new Vector3(x, 0.03f, 0f), new Vector3(0.07f, 0.06f, 0.07f), iron, false);
         }
-        foreach (float y in new[] { 0.3f, 0.95f, 1.6f, 2.25f })
+        for (float y = 0.3f; y < InnerH - 0.1f; y += 0.65f)
             Box(gate, "Rail", new Vector3(0f, y, 0f), new Vector3(InnerHalfW * 2f, 0.06f, 0.06f), iron, false);
 
         // Cuerdas: por la cara interior del poste derecho, una a cada lado de la reja.
@@ -79,7 +95,9 @@ public static class DoorSetup
             var r = new GameObject(z < 0f ? "Rope_Back" : "Rope_Front");
             r.transform.SetParent(guil.transform, false);
             r.transform.localPosition = new Vector3(InnerHalfW - 0.03f, 0f, z);
-            Cylinder(r.transform, "RopeMesh", new Vector3(0f, 1.75f, 0f), new Vector3(0.035f, 0.7f, 0.035f), rope);
+            // De la cornamusa (1,05 m) hasta la reja subida.
+            float top = gd.openHeight + 0.1f;
+            Cylinder(r.transform, "RopeMesh", new Vector3(0f, (1.05f + top) / 2f, 0f), new Vector3(0.035f, (top - 1.05f) / 2f, 0.035f), rope);
             var fp = new GameObject("FirePoint").transform;
             fp.SetParent(r.transform, false);
             fp.localPosition = new Vector3(0f, 1.5f, 0f);

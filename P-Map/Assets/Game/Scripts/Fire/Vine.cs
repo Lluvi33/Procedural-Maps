@@ -71,8 +71,10 @@ public class Vine : MonoBehaviour
     /// <summary>
     /// Crea la enredadera: 'width' de ancho y 'height' de alto. Colgando = crece desde arriba ('height') hacia abajo, hasta
     /// 'reach' m como mucho (por defecto, toda la altura).
+    /// 'thickness' (2026-12-16, bioma): 1 = normal; más = más tallos, más hojas y más grandes (zonas que lo cubren todo).
+    /// Sirve en cualquier superficie: en el techo o el suelo, la "pared" es esa superficie (Z local hacia fuera de ella).
     /// </summary>
-    public void Build(int seed, float width, float height, bool hanging, float reach = -1f)
+    public void Build(int seed, float width, float height, bool hanging, float reach = -1f, float thickness = 1f)
     {
         _seed = seed;
         _width0 = width;
@@ -83,9 +85,13 @@ public class Vine : MonoBehaviour
         _segs.Clear();
         _leaves.Clear();
         float half = width / 2f;
+        thickness = Mathf.Max(1f, thickness);
+        int leafChance = Mathf.Min(950, Mathf.RoundToInt(700f * thickness));
+        float leafScale = 1f + 0.35f * (thickness - 1f);
+        int maxNodes = Mathf.RoundToInt(600f * Mathf.Min(thickness, 1.8f));
 
         // Tallos principales repartidos a lo ancho; ramas laterales.
-        int stems = Mathf.Clamp(Mathf.RoundToInt(width / 0.45f), 2, 6) + rng.Range(2);
+        int stems = Mathf.RoundToInt((Mathf.Clamp(Mathf.RoundToInt(width / 0.45f), 2, 6) + rng.Range(2)) * thickness);
         var pending = new List<(Vector2 p, float ang, float len, float w, int parent)>();
         for (int i = 0; i < stems; i++)
         {
@@ -94,7 +100,7 @@ public class Vine : MonoBehaviour
             float len = (reach > 0f ? Mathf.Min(reach, height) : height) * (0.55f + rng.Range(450) / 1000f);
             pending.Add((new Vector2(x, y), hanging ? 180f : 0f, len, 0.032f, -1));
         }
-        for (int q = 0; q < pending.Count && nodes.Count < 600; q++)
+        for (int q = 0; q < pending.Count && nodes.Count < maxNodes; q++)
         {
             var (p, ang, len, w, parent) = pending[q];
             float baseAng = ang;
@@ -116,10 +122,10 @@ public class Vine : MonoBehaviour
                 widths.Add(Mathf.Lerp(w, w * 0.35f, t));
                 _segs.Add((prev, k));
                 prev = k;
-                if (rng.Range(1000) < 700)
+                if (rng.Range(1000) < leafChance)
                 {
                     var side = new Vector2(dir.y, -dir.x) * ((rng.Range(2) == 0 ? -1f : 1f) * 0.05f);
-                    _leaves.Add((k, side, rng.Range(360), 0.07f + rng.Range(60) / 1000f));
+                    _leaves.Add((k, side, rng.Range(360), (0.07f + rng.Range(60) / 1000f) * leafScale));
                 }
                 if (branches < 3 && s > 2 && s < steps - 2 && rng.Range(1000) < 130)
                 {
@@ -138,10 +144,22 @@ public class Vine : MonoBehaviour
         _nb = new List<int>[n];
         for (int i = 0; i < n; i++) _nb[i] = new List<int>();
         foreach (var (a, b) in _segs) { _nb[a].Add(b); _nb[b].Add(a); }
-        // El fuego salta también entre tallos que se cruzan o pasan cerca.
-        for (int i = 0; i < n; i++)
-            for (int j = i + 1; j < n; j++)
-                if ((_node[i] - _node[j]).sqrMagnitude < 0.28f * 0.28f && !_nb[i].Contains(j)) { _nb[i].Add(j); _nb[j].Add(i); }
+        // El fuego salta también entre tallos que se cruzan o pasan cerca (barrido ordenado por X: las espesas tienen
+        // más de mil nudos y comparar todos con todos se notaba al generar).
+        const float Jump = 0.28f;
+        var byX = new int[n];
+        for (int i = 0; i < n; i++) byX[i] = i;
+        System.Array.Sort(byX, (a, b) => _node[a].x != _node[b].x ? _node[a].x.CompareTo(_node[b].x) : a.CompareTo(b));
+        for (int ii = 0; ii < n; ii++)
+        {
+            int i = byX[ii];
+            for (int jj = ii + 1; jj < n; jj++)
+            {
+                int j = byX[jj];
+                if (_node[j].x - _node[i].x >= Jump) break;
+                if ((_node[i] - _node[j]).sqrMagnitude < Jump * Jump && !_nb[i].Contains(j)) { _nb[i].Add(j); _nb[j].Add(i); }
+            }
+        }
 
         _blocksX = Mathf.Max(1, Mathf.CeilToInt(width / Block));
         RefreshWorld();

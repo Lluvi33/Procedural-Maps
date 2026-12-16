@@ -149,6 +149,27 @@ public static class HazardSetup
         AssetDatabase.SaveAssets();
     }
 
+    /// <summary>
+    /// Vasija ya creada con lo de antes del 2026-12-16 (45 de aceite, vierte a 3-14/s): la pasa a lo de ahora (100, 2,5-8/s;
+    /// los valores por defecto viven en el prefab). Si se ha cambiado a mano, no se toca.
+    /// </summary>
+    public static void UpgradeJar()
+    {
+        var asset = AssetDatabase.LoadAssetAtPath<GameObject>(JarPath);
+        var j = asset != null ? asset.GetComponent<OilJar>() : null;
+        if (j == null) return;
+        bool oil = j.spillLength == 45, rate = j.pourRate == new Vector2(3f, 14f);
+        if (!oil && !rate) return;
+        var root = PrefabUtility.LoadPrefabContents(JarPath);
+        var jj = root.GetComponent<OilJar>();
+        if (oil) jj.spillLength = 100;                     // = OilJar.spillLength por defecto
+        if (rate) jj.pourRate = new Vector2(2.5f, 8f);     // = OilJar.pourRate por defecto
+        string note = $"aceite {jj.spillLength}, vierte a {jj.pourRate.x}-{jj.pourRate.y}/s";
+        PrefabUtility.SaveAsPrefabAsset(root, JarPath);
+        PrefabUtility.UnloadPrefabContents(root);
+        Debug.Log("[Setup] PG_OilJar: " + note);
+    }
+
     /// <summary>Derrame ya creado: le pone el fuego de partículas (2026-12-09) sin tocar lo demás.</summary>
     static void UpgradeSpill()
     {

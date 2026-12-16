@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: MD_Room_FragileLarge
   m_EditorClassIdentifier: ProcGen.Runtime::ProcGen.ModuleDefinition
   id: room_fragilelarge
-  prefab: {fileID: 6937679154584236208, guid: 83c9e1abde103584498fff584ebabe09, type: 3}
+  prefab: {fileID: 3037785628248196267, guid: 83c9e1abde103584498fff584ebabe09, type: 3}
   tags:
   - Room
   - FragileRoom

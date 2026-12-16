@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: MD_Corridor_Run_34
   m_EditorClassIdentifier: ProcGen.Runtime::ProcGen.ModuleDefinition
   id: corridor_run_34
-  prefab: {fileID: 6536061932156221085, guid: 7c4be12d867bc424fb6c9316863263d3, type: 3}
+  prefab: {fileID: 5000875541815500344, guid: 7c4be12d867bc424fb6c9316863263d3, type: 3}
   tags:
   - Corridor
   - Run

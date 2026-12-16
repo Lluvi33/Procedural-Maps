@@ -24940,8 +24940,8 @@ Light:
   serializedVersion: 12
   m_Type: 2
   m_Color: {r: 1, g: 0.62, b: 0.3, a: 1}
-  m_Intensity: 6.5
-  m_Range: 18
+  m_Intensity: 9
+  m_Range: 26
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208
   m_CookieSize2D: {x: 0.5, y: 0.5}
@@ -25037,7 +25037,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::TorchFlame
   flameLight: {fileID: 1715480184673754370}
   flameMesh: {fileID: 0}
-  baseIntensity: 6.5
+  baseIntensity: 9
   flicker: 0.3
   flickerSpeed: 8
   growTime: 0.5

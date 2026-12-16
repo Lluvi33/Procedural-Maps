@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: MD_Room_Small
   m_EditorClassIdentifier: ProcGen.Runtime::ProcGen.ModuleDefinition
   id: room_small
-  prefab: {fileID: 609580349944317365, guid: d4a58c29fe518bd4a836d0f1d4e9d016, type: 3}
+  prefab: {fileID: 8044937677807781855, guid: d4a58c29fe518bd4a836d0f1d4e9d016, type: 3}
   tags:
   - Room
   weight: 0.6

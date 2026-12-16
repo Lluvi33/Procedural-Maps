@@ -60,6 +60,8 @@ public class OilSpill : MonoBehaviour, IPlacedProp
     [Range(0f, 0.5f)] public float runnerShare = 0.17f;
     [Tooltip("Lo más lejos que llega del sitio donde cayó (m).")]
     public float maxReach = 4f;
+    [Tooltip("La rejilla se hace al menos para esta cantidad de aceite: una vasija que empieza a verter (chorritos de 2) puede acabar echando toda la suya aquí. 100 = la vasija (antes 45 fijo).")]
+    public int minGridAmount = 100;
     [Tooltip("En Play: velocidad a la que avanza el frente (parte de lo que falta por mojar, por segundo) y mínimo (celdas/s).")]
     public Vector2 flowRate = new Vector2(1.5f, 45f);
 
@@ -257,7 +259,7 @@ public class OilSpill : MonoBehaviour, IPlacedProp
         amount = Mathf.Max(1, amount);
 
         // Rejilla: lo bastante grande para lo que puede llegar a correr (una vasija puede seguir vertiendo aquí).
-        float area = Mathf.Max(amount, 45) * unitVolume / averageDepth;
+        float area = Mathf.Max(amount, minGridAmount) * unitVolume / averageDepth;
         float reach = Mathf.Min(maxReach, 1.6f + 1.3f * Mathf.Sqrt(area));   // con sitio para los regueros largos
         int h = Mathf.CeilToInt(reach / cellSize);
         _n = 2 * h + 1;

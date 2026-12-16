@@ -33,6 +33,9 @@ public class DungeonMap : MonoBehaviour
     public Color playerInk = new Color(0.7f, 0.08f, 0.05f, 1f);
     public Color fireInk = new Color(0.95f, 0.5f, 0.1f, 1f);
     public Color barrelInk = new Color(0.55f, 0.05f, 0.03f, 1f);
+    [Tooltip("PRUEBAS (2026-12-16): los monstruos se ven siempre en el mapa (punto rojo grande con borde), en la planta en la que estás. Quitarlo fuera del testeo.")]
+    public bool showMonsters = true;
+    public Color monsterInk = new Color(1f, 0.08f, 0.05f, 1f);
 
     public event Action<int> Discovered;
     public bool IsShowing { get; private set; }
@@ -404,6 +407,15 @@ public class DungeonMap : MonoBehaviour
                 Dot(ToScreen(f.FirePosition), 7f, fireInk);
         foreach (var bar in FindObjectsByType<PowderBarrel>(FindObjectsSortMode.None))
             if (Here(bar.transform.position, out _)) Dot(ToScreen(bar.transform.position), 6f, barrelInk);
+        // Monstruos (pruebas): siempre, aunque no se haya descubierto su sala.
+        if (showMonsters)
+            foreach (var mon in MonsterAI.All)
+                if (mon != null && mon.Current != MonsterAI.State.Dead && ProcGrid.IndexY(b.transform.InverseTransformPoint(mon.transform.position).y + 0.5f) == floor)
+                {
+                    var mp = ToScreen(mon.transform.position);
+                    Dot(mp, 15f, new Color(0.1f, 0f, 0f, 1f));
+                    Dot(mp, 11f, monsterInk);
+                }
         var doors = b.GetComponent<DoorPlacer>();
         if (doors != null)
             foreach (var g in doors.Guillotines)

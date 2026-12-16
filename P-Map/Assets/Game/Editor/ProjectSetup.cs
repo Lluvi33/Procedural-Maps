@@ -22,8 +22,8 @@ public static class ProjectSetup
 
     const float H = 3.6f;      // altura libre (suelo a techo)
     const float T = 0.2f;      // grosor de pared
-    const float DoorW = 2f;
-    const float DoorH = 2.5f;
+    const float DoorW = DoorSize.Width;    // 2,6 (antes 2; ver DoorSize)
+    const float DoorH = DoorSize.Height;   // 3,2 (antes 2,5)
 
     static Material _floor, _wall, _ceil, _corr, _door, _plug;
 
@@ -123,6 +123,29 @@ public static class ProjectSetup
     }
 
     // ------------------------------------------------------------------ piezas
+
+    internal const string DoorFramePath = Root + "/Prefabs/Parts/PG_DoorFrame.prefab";
+    internal const string PlugPath = Root + "/Prefabs/Parts/PG_Plug.prefab";
+
+    /// <summary>¿El marco ya creado es de otro tamaño de puerta (DoorSize)?</summary>
+    public static bool DoorPartsOutdated()
+    {
+        var frame = AssetDatabase.LoadAssetAtPath<GameObject>(DoorFramePath);
+        var lintel = frame != null ? frame.transform.Find("Lintel") : null;
+        if (lintel == null) return false;
+        var col = lintel.GetComponent<BoxCollider>();   // las piezas grey-box llevan el tamaño en su BoxCollider
+        return col == null || Mathf.Abs(col.size.x - (DoorW + 0.2f)) > 0.05f;
+    }
+
+    /// <summary>Rehace el marco y el tapón de puerta con las medidas de ahora (mismo GUID: el ModuleSet los sigue usando).</summary>
+    public static void RebuildDoorParts()
+    {
+        _door = Mat("M_DoorFrame", new Color(0.95f, 0.52f, 0.16f), null);
+        _plug = Mat("M_Plug", new Color(0.78f, 0.40f, 0.40f), null);
+        SavePart(BuildDoorFrame(), "PG_DoorFrame");
+        SavePart(BuildPlug(), "PG_Plug");
+        Debug.Log($"[Setup] Marco y tapón de puerta para huecos de {DoorW} × {DoorH} m.");
+    }
 
     static GameObject BuildDoorFrame()
     {
@@ -335,7 +358,11 @@ public static class ProjectSetup
             var oa = ma.cell + ProcGrid.Rotate(ca.owner, ma.rot); var da = ProcGrid.Rotate(ca.dir, ma.rot);
             var ob = mb.cell + ProcGrid.Rotate(cb.owner, mb.rot); var db = ProcGrid.Rotate(cb.dir, mb.rot);
             if (ProcGrid.Partner(oa, da) != ob || da != -db) return "conexión que no encaja";
-            if (ca.type != cb.type) return "conexión de tipos distintos";
+            // Mismo tipo, salvo agujero → sala de abajo (DropDown con DropLanding: salas cuyo suelo se hunde), que además va
+            // en un solo sentido y con A en el agujero. (2026-12-16: antes exigía el mismo tipo y fallaba con esas salas.)
+            if (!Connector.AreCompatible(ca.type, cb.type)) return $"conexión de tipos que no casan ({ca.type} con {cb.type})";
+            if ((ca.type == ConnectorType.DropDown || cb.type == ConnectorType.DropDown) && (ca.type != ConnectorType.DropDown || !k.oneWay))
+                return "bajada por un agujero que no va de A (el agujero) a B en un solo sentido";
             adj[k.moduleA].Add(k.moduleB);
             adj[k.moduleB].Add(k.moduleA);
         }

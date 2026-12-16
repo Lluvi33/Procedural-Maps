@@ -45,7 +45,9 @@ public static class PlayerSetup
         CreateSword(cameraPivot);
         var bar = cameraPivot.GetComponent<SpellBar>();
         if (bar == null) bar = cameraPivot.gameObject.AddComponent<SpellBar>();
-        bar.startingSpells = new List<Spell>
+        // 2026-12-16: los pergaminos se gastan y se encuentran por el mapa: se empieza sin ninguno (F8 da uno de cada).
+        bar.startingSpells = new List<Spell>();
+        bar.testScrolls = new List<Spell>
         {
             AssetDatabase.LoadAssetAtPath<Spell>(FireboltPath),
             AssetDatabase.LoadAssetAtPath<Spell>(PushPath),
@@ -172,22 +174,28 @@ public static class PlayerSetup
             float swordDoor = door.Angle;
             if (!door.Free || Mathf.Abs(swordDoor) < 20f) Fail($"un espadazo no abre la puerta (ángulo {swordDoor:0})");
 
-            // ---- Barra: añadir, sin repetir, elegir, rueda.
+            // ---- Barra (2026-12-16): hueco 1 = espada; pergaminos apilados, de un solo uso.
             var fire = AssetDatabase.LoadAssetAtPath<FireboltSpell>(FireboltPath);
             var push = AssetDatabase.LoadAssetAtPath<PushSpell>(PushPath);
-            if (!bar.Add(fire) || bar.Add(fire)) Fail("añadir hechizos: no entra o se repite");
+            if (!bar.MeleeSelected) Fail("no empieza con la espada elegida");
+            if (!bar.Add(fire) || !bar.Add(fire) || bar.Total(fire) != 2 || bar.Get(1) != fire) Fail("dos pergaminos iguales no se apilan en el hueco 2");
             var pickup = new GameObject("Pickup").AddComponent<SpellPickup>();
             temp.Add(pickup.gameObject);
             pickup.spell = push;
-            if (!pickup.GiveTo(bar) || !bar.Has(push) || pickup.gameObject.activeSelf) Fail("recoger un hechizo del mapa no lo mete en la barra");
-            if (bar.Selected != 0 || bar.Current != fire) Fail("la primera ranura no es la elegida");
+            if (!pickup.GiveTo(bar) || bar.Get(2) != push || pickup.gameObject.activeSelf) Fail("coger un pergamino del mapa no lo mete en la barra");
+            bar.Add(push);
+            if (bar.Total(push) != 2) Fail("un segundo pergamino de empujón no se suma");
             bar.Cycle(1);
-            if (bar.Current != push) Fail("la rueda no pasa al siguiente hechizo");
+            if (bar.Current != fire) Fail("la rueda no pasa al primer pergamino");
             bar.Cycle(1);
-            if (bar.Current != fire) Fail("la rueda no da la vuelta saltando ranuras vacías");
+            bar.Cycle(1);
+            if (!bar.MeleeSelected) Fail("la rueda no vuelve a la espada saltando huecos vacíos");
             bar.Select(5);
-            if (bar.Current != null) Fail("la ranura 6 debería estar vacía");
-            if (bar.CastCurrent()) Fail("lanza algo con una ranura vacía");
+            if (!bar.MeleeSelected) Fail("se puede elegir un hueco vacío");
+            if (bar.CastCurrent()) Fail("lee un pergamino con la espada elegida");
+            for (int i = 0; i < 25; i++) sword.Step(0.02f);
+            if (!bar.UseCurrent() || !sword.IsSwinging) Fail("con la espada elegida, usar no da un espadazo");
+            for (int i = 0; i < 25; i++) sword.Step(0.02f);
 
             // ---- Empujón: abre la puerta de golpe hacia el otro lado y lanza un objeto ligero.
             door.SetTarget(0f, 1000f);
@@ -200,8 +208,9 @@ public static class PlayerSetup
             ballRb.mass = 1f;
             Clean();
             eye.rotation = Quaternion.LookRotation(new Vector3(-0.2f, -0.4f, 1.3f));
-            bar.Select(1);
+            bar.Select(2);
             if (!bar.CastCurrent()) Fail("no se lanza el empujón");
+            if (bar.Total(push) != 1) Fail("leer el empujón no gasta el pergamino");
             if (bar.CastCurrent()) Fail("el empujón no espera su tiempo");
             for (int i = 0; i < 40; i++) door.Step(0.02f);
             float pushDoor = door.Angle;
@@ -209,6 +218,7 @@ public static class PlayerSetup
             eye.rotation = Quaternion.LookRotation(ball.transform.position - eye.position);
             bar.Tick(2f);
             if (!bar.CastCurrent()) Fail("tras esperar no se vuelve a lanzar");
+            if (bar.Has(push) || bar.Get(2) != null || bar.Current != fire) Fail("al gastar el último empujón no desaparece su hueco o no pasa al de la izquierda");
             Physics.Simulate(0.02f);
             float ballSpeed = ballRb.linearVelocity.magnitude;
             if (ballSpeed < 2f) Fail($"el empujón no lanza un objeto ligero (vel. {ballSpeed:0.0})");
@@ -227,7 +237,7 @@ public static class PlayerSetup
             backstop.transform.localScale = new Vector3(3f, 3f, 0.2f);
             var target = Dummy(o + new Vector3(2f, 1f, 7f));
             Clean();
-            bar.Select(0);
+            bar.Select(1);
             Firebolt Shoot(Vector3 at)
             {
                 eye.rotation = Quaternion.LookRotation(at - eye.position);
@@ -245,8 +255,9 @@ public static class PlayerSetup
             Shoot(target.transform.position);
             if (target.Current >= target.max || !OnFire.IsOnFire(target.gameObject)) Fail($"la bola de fuego no quema lo que tiene vida (vida {target.Current:0}, en llamas {OnFire.IsOnFire(target.gameObject)})");
             if (Object.FindObjectsByType<Firebolt>(FindObjectsSortMode.None).Length > 0) Fail("la bola de fuego no desaparece al chocar");
+            if (bar.Count != 0 || !bar.MeleeSelected) Fail($"gastados todos, la barra no vuelve a la espada ({bar.Count} montones)");
 
-            Debug.Log($"[Test] Controles: espada ({swordHits}, puerta a {swordDoor:0}°), barra 9 ranuras, empujón (puerta {pushDoor:0}°, bola a {ballSpeed:0.0} m/s), bola de fuego (antorcha y en llamas) " + (ok ? "OK" : "con fallos"));
+            Debug.Log($"[Test] Controles: espada ({swordHits}, puerta a {swordDoor:0}°), barra (espada + pergaminos apilados que se gastan), empujón (puerta {pushDoor:0}°, bola a {ballSpeed:0.0} m/s), bola de fuego (antorcha y en llamas) " + (ok ? "OK" : "con fallos"));
         }
         catch (System.Exception e) { Debug.LogException(e); ok = false; }
         finally

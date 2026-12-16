@@ -447,6 +447,8 @@ GameObject:
   - component: {fileID: 530812949}
   - component: {fileID: 530812951}
   - component: {fileID: 530812950}
+  - component: {fileID: 530812953}
+  - component: {fileID: 530812952}
   m_Layer: 0
   m_Name: MapBuilder
   m_TagString: Untagged
@@ -481,6 +483,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: ProcGen.Runtime::ProcGen.MapBuilder
   moduleSet: {fileID: 11400000, guid: 039a7baf848835d4b89540dcc19b044c, type: 2}
   settings:
+    style: 0
+    loopChance: 0.6
+    sideRoomShare: 0.3
     targetRooms: 0
     corridorPercent: 100
     targetModules: 40
@@ -538,7 +543,7 @@ MonoBehaviour:
   cullingEnabled: 1
   fog: 1
   fogColor: {r: 0.02, g: 0.02, b: 0.03, a: 1}
-  fogStartFraction: 0.35
+  fogStartFraction: 0.5
 --- !u!114 &530812941
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -554,7 +559,7 @@ MonoBehaviour:
   torchPrefab: {fileID: 8261731986263790339, guid: 004494039021928459384b48a7c13d5e, type: 3}
   torchesPerRoomCell: 0.5
   maxPerModule: 4
-  corridorChance: 0.3
+  corridorTorchSpacing: 12
   mountHeight: 1.6
   minSpacing: 2.5
   startRoomLit: 1
@@ -566,6 +571,7 @@ MonoBehaviour:
   braziers: 2
   corridorBraziers: 1
   brazierCenterShare: 0.5
+  minBrazierRoomSide: 7.5
 --- !u!114 &530812942
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -580,7 +586,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::TorchOnlyLighting
   removeModuleLights: 1
   disableOtherSceneLights: 1
-  baseLight: 0.05
+  baseLight: 0.12
   baseTint: {r: 0.8, g: 0.87, b: 1, a: 1}
   skyReflections: 0
 --- !u!114 &530812943
@@ -683,14 +689,27 @@ MonoBehaviour:
     count: 0
     oneInStartRoom: 0
     slot: 3
-    clearRadius: 0.9
+    clearRadius: 1.2
     inCorridors: 0
     attractsOil: 0
     atLootSlots: 0
     perRoom: {x: 0, y: 1}
     snapRotation: 1
-    wallGap: 0.56
-    clearBox: {x: 0.75, y: 0.8, z: 0.55}
+    wallGap: 0.76
+    clearBox: {x: 1.05, y: 1, z: 0.75}
+  - name: Loot
+    prefab: {fileID: 9037332035074462782, guid: 7a2269eb25d1fef4b98a2d3fefcd04b1, type: 3}
+    count: 8
+    oneInStartRoom: 1
+    slot: 3
+    clearRadius: 0.45
+    inCorridors: 0
+    attractsOil: 0
+    atLootSlots: 0
+    perRoom: {x: 0, y: 0}
+    snapRotation: 0
+    wallGap: 0.35
+    clearBox: {x: 0, y: 0, z: 0}
   roomTag: Room
   solidsOnlyInRooms: 1
   solidsAgainstWalls: 1
@@ -748,6 +767,8 @@ MonoBehaviour:
   playerInk: {r: 0.7, g: 0.08, b: 0.05, a: 1}
   fireInk: {r: 0.95, g: 0.5, b: 0.1, a: 1}
   barrelInk: {r: 0.55, g: 0.05, b: 0.03, a: 1}
+  showMonsters: 1
+  monsterInk: {r: 1, g: 0.08, b: 0.05, a: 1}
 --- !u!114 &530812950
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -767,6 +788,15 @@ MonoBehaviour:
   width: {x: 1.2, y: 2.8}
   height: {x: 1.6, y: 3.8}
   hangingChance: 0.3
+  fountainPrefab: {fileID: 491687751557241102, guid: 770c3d71740da4140ba3c3b42c9c1382, type: 3}
+  roomsPerFountain: 7
+  maxFountains: 3
+  minFountainHops: 4
+  falloff: 0.6
+  minDensity: 0.12
+  coverDensity: 0.85
+  ceilingDensity: 0.5
+  denseThickness: 1.8
 --- !u!114 &530812951
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -781,12 +811,45 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::HangingCagePlacer
   cagePrefab: {fileID: 5190887135084396175, guid: 274f57e7a69f1ce40a1aed71abe17b0b, type: 3}
   count: 3
-  ropeToCeiling: 0.7
+  ropeToCeiling: 0.65
   minClearance: 2.2
   cleatHeight: 1.7
-  wallMargin: 1.3
+  wallMargin: 1.5
   roomTag: Room
-  fragileRoomChance: 0.6
+  fragileRoomChance: 0.9
+--- !u!114 &530812952
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 530812936}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6fe1ecbda02b2d34db9478a69692e314, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ChandelierPlacer
+  prefab: {fileID: 1728755484239510631, guid: 29e1edc7f243e794cacbd8cb7c1d349f, type: 3}
+  minRoomSide: 10
+  chance: 0.7
+  litChance: 0.5
+  roomTag: Room
+--- !u!114 &530812953
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 530812936}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 00b6f9d18c8bd6643a4ccf74931a856c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MonsterSpawner
+  prefab: {fileID: 4346751881496636614, guid: addc880a5d8f2fa4bb56be3e11d4d9e7, type: 3}
+  count: 1
+  minHopsFromStart: 3
+  roomTag: Room
 --- !u!1 &1080722382
 GameObject:
   m_ObjectHideFlags: 0
@@ -1073,9 +1136,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a6234a7c62aeae24d8a7c03f6360d5a5, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::SpellBar
-  startingSpells:
+  startingSpells: []
+  testScrolls:
   - {fileID: 11400000, guid: 786fcb9778332a34cbb04f030be2a6d1, type: 2}
   - {fileID: 11400000, guid: 322d826bc90fb3f45a580e13048cfbc9, type: 2}
+  meleeName: Espada
   owner: {fileID: 0}
 --- !u!114 &1241094623
 MonoBehaviour:
@@ -1448,6 +1513,7 @@ GameObject:
   - component: {fileID: 1901061303}
   - component: {fileID: 1901061306}
   - component: {fileID: 1901061307}
+  - component: {fileID: 1901061308}
   m_Layer: 0
   m_Name: Player
   m_TagString: Player
@@ -1476,6 +1542,9 @@ MonoBehaviour:
   pushDrag: 6
   rescueDrop: 25
   fieldOfView: 75
+  crouchHeight: 1.1
+  crouchSpeed: 2
+  crouchTime: 0.18
 --- !u!143 &1901061304
 CharacterController:
   m_ObjectHideFlags: 0
@@ -1510,7 +1579,7 @@ Transform:
   m_GameObject: {fileID: 1901061302}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 1, y: 0.05, z: 1}
+  m_LocalPosition: {x: 41.75, y: 0.05, z: 21.75}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -1546,6 +1615,23 @@ MonoBehaviour:
   maxForce: 320
   pushHeight: 0.8
   speedFactor: 0.9
+--- !u!114 &1901061308
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1901061302}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a8e349276430853449d2e9318988d017, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PlayerNoise
+  stepInterval: 0.5
+  minSpeed: 1
+  stepLoudness: 1
+  attackLoudness: 1
+  landSpeed: 4
 --- !u!1 &1961014227
 GameObject:
   m_ObjectHideFlags: 0

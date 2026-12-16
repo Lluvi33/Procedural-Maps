@@ -1,7 +1,8 @@
 using UnityEngine;
 
 /// <summary>
-/// Un hechizo tirado por el mapa (pergamino que brilla): con F pasa a la barra del jugador.
+/// Un pergamino tirado por el mapa: con F se suma a su montón de la barra del jugador (<see cref="SpellBar"/>). Es de un
+/// solo uso (2026-12-16; antes se aprendía el hechizo para siempre y uno repetido no se cogía).
 /// Dónde y cuáles aparecen es del loot (lógica de juego); esto es solo el objeto del mundo.
 /// </summary>
 public class SpellPickup : MonoBehaviour, IPickup, IInteractHint
@@ -10,20 +11,22 @@ public class SpellPickup : MonoBehaviour, IPickup, IInteractHint
     [Tooltip("Gira y flota para que se vea.")]
     public Transform visual;
 
-    public string GetPrompt(Interactor who) => spell != null ? $"Aprender: {spell.displayName}" : null;
+    public string GetPrompt(Interactor who) => spell != null ? $"Coger pergamino: {spell.displayName}" : null;
 
     public bool CanInteract(Interactor who)
     {
         var bar = who != null ? who.GetComponent<SpellBar>() : null;
-        return spell != null && bar != null && !bar.Has(spell);
+        return spell != null && bar != null && bar.CanAdd(spell);
     }
 
-    /// <summary>Sin este aviso, un pergamino repetido parecía que no se dejaba coger.</summary>
+    /// <summary>Barra llena de tipos distintos: si no, parecería que no se deja coger.</summary>
     public string GetHint(Interactor who)
     {
         var bar = who != null ? who.GetComponent<SpellBar>() : null;
-        return spell != null && bar != null && bar.Has(spell) ? $"Ya conoces: {spell.displayName}" : null;
+        return spell != null && bar != null && !bar.CanAdd(spell) ? "No caben más tipos de pergamino" : null;
     }
+
+    void Awake() => ImpactNoise.Ensure(gameObject);
 
     public void Interact(Interactor who) => GiveTo(who.GetComponent<SpellBar>());
 

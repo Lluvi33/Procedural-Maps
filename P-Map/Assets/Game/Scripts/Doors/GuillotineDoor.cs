@@ -23,12 +23,12 @@ public class GuillotineDoor : MonoBehaviour
     public Transform[] crankWheels = new Transform[0];
     [Tooltip("Cajón sobre el marco (hasta el techo) que esconde la reja subida. Caja de 1 m escalada.")]
     public Transform housing;
-    public float housingBottom = 2.58f;
+    public float housingBottom = ProcGen.DoorSize.Height + 0.08f;
 
     [Header("Medidas")]
-    public float doorWidth = 1.96f;
-    [Tooltip("Altura del borde inferior de la reja subida.")]
-    public float openHeight = 2.35f;
+    public float doorWidth = ProcGen.DoorSize.Width - 0.04f;
+    [Tooltip("Altura del borde inferior de la reja subida (2026-12-16: 3,05 con puertas de 3,2 m; antes 2,35).")]
+    public float openHeight = ProcGen.DoorSize.Height - 0.15f;
     public float gateDepth = 0.1f;
 
     [Header("Caída")]
@@ -145,6 +145,30 @@ public class GuillotineDoor : MonoBehaviour
         IsJammed = false;
         foreach (var w in crankWheels) if (w != null) w.Rotate(0f, 0f, 360f * dt, Space.Self);
         if (!wasOpen && IsOpen) TieRopes();
+        UpdateObstacle();
+    }
+
+    [Tooltip("Por debajo de esta altura la reja corta el paso a los monstruos (NavMesh, 2026-12-16).")]
+    public float blockMonstersBelow = 2.4f;
+    UnityEngine.AI.NavMeshObstacle _obstacle;
+
+    /// <summary>Reja bajada (o atascada baja): obstáculo que recorta el NavMesh, para que los monstruos no la atraviesen.</summary>
+    void UpdateObstacle()
+    {
+        if (!Application.isPlaying || gate == null) return;
+        bool block = Height < blockMonstersBelow;
+        if (_obstacle == null)
+        {
+            if (!block) return;
+            _obstacle = gate.gameObject.AddComponent<UnityEngine.AI.NavMeshObstacle>();
+            _obstacle.shape = UnityEngine.AI.NavMeshObstacleShape.Box;
+            _obstacle.carving = true;
+            _obstacle.carveOnlyStationary = false;
+        }
+        // En el espacio de la reja (su pie en y = 0); un poco más gruesa para que el recorte se note.
+        _obstacle.center = new Vector3(0f, 1.2f - Height, 0f);
+        _obstacle.size = new Vector3(doorWidth, 2.4f, gateDepth + 0.5f);
+        _obstacle.enabled = block;
     }
 
     void FixedUpdate() => Step(Time.fixedDeltaTime);
@@ -164,6 +188,11 @@ public class GuillotineDoor : MonoBehaviour
         }
         SetHeight(next);
         if (next <= 0f) IsFalling = false;
+        if (!IsFalling)
+        {
+            Noise.Emit(transform.position + Vector3.up * Mathf.Max(0.3f, next), 1.8f, NoiseKind.Impact, gameObject);   // golpe de la reja (monstruos)
+            UpdateObstacle();
+        }
     }
 
     /// <summary>

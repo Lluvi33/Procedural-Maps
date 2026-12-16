@@ -26,6 +26,8 @@ public class Grabbable : MonoBehaviour
     Rigidbody _rb;
     public Rigidbody Body => _rb != null ? _rb : (_rb = GetComponent<Rigidbody>());
 
+    void Awake() => ImpactNoise.Ensure(gameObject);   // suena al caer (monstruos, 2026-12-16)
+
     Transform _thrower;
     float _ignoreThrowerUntil;
     float _nextDamageTime;

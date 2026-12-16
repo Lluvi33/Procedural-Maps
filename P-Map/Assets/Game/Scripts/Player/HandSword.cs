@@ -4,7 +4,8 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 /// <summary>
-/// La espada de la mano izquierda (hija de la cámara): clic izquierdo = espadazo rápido.
+/// La espada de la mano izquierda (hija de la cámara): clic izquierdo = espadazo rápido. Con barra (<see cref="SpellBar"/>,
+/// 2026-12-16) es su primer hueco: el clic lo da la barra solo si está elegida, y si se elige un pergamino la espada baja.
 /// Golpea lo que hay delante en un arco: daña lo que tiene vida (Slash), empuja objetos sueltos y abre puertas a golpes.
 /// Es la parte del mundo (a qué afecta y cómo se mueve); daño, combos y mejoras son de la lógica de juego (Jordi):
 /// <see cref="SwingRequest"/> y <see cref="HitDone"/> son los enganches.
@@ -68,15 +69,21 @@ public class HandSword : MonoBehaviour
         _owner = transform.root;
         _health = GetComponentInParent<Health>();
         _grabber = _eye.GetComponent<PhysicsGrabber>();
+        _bar = _eye.GetComponent<SpellBar>();
     }
+
+    SpellBar _bar;
+    float _away;   // 0 en la mano, 1 bajada (pergamino elegido en la barra)
 
     void Update()
     {
         var mouse = Mouse.current;
         bool alive = _health == null || !_health.IsDead;
         bool grabbing = _grabber != null && _grabber.Held != null;   // con algo agarrado, el clic izquierdo lo lanza
-        if (alive && !grabbing && mouse != null && FirstPersonController.InputLocked && mouse.leftButton.wasPressedThisFrame)
+        // Con barra, el clic lo gestiona ella (solo si la espada está elegida).
+        if (_bar == null && alive && !grabbing && mouse != null && FirstPersonController.InputLocked && mouse.leftButton.wasPressedThisFrame)
             SwingRequest(this);
+        _away = Mathf.MoveTowards(_away, _bar != null && !_bar.MeleeSelected && !IsSwinging ? 1f : 0f, Time.deltaTime * 5f);
         Step(Time.deltaTime);
     }
 
@@ -117,7 +124,8 @@ public class HandSword : MonoBehaviour
             : k < w * 1.6f ? Quaternion.Slerp(wind, end, (k - w * 0.6f) / w)
             : Quaternion.Slerp(end, rest, Mathf.SmoothStep(0f, 1f, (k - w * 1.6f) / (1f - w * 1.6f)));
         transform.localRotation = r;
-        transform.localPosition = restPosition + new Vector3(0.12f, 0.05f, 0.12f) * Mathf.Sin(Mathf.Clamp01(k) * Mathf.PI);
+        transform.localPosition = restPosition + new Vector3(0.12f, 0.05f, 0.12f) * Mathf.Sin(Mathf.Clamp01(k) * Mathf.PI)
+                                  + new Vector3(-0.05f, -0.45f, -0.15f) * Mathf.SmoothStep(0f, 1f, _away);
     }
 
     /// <summary>Golpea todo lo que hay en el arco delante de los ojos, una vez por objeto. Devuelve cuántos.</summary>

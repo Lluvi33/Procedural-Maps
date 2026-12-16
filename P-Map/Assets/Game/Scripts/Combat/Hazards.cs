@@ -41,6 +41,7 @@ public static class Hazards
     /// </summary>
     public static int Explosion(Vector3 center, float radius, float damage, float force, GameObject source = null, float fireRadius = -1f)
     {
+        Noise.Emit(center, 2.5f, NoiseKind.Explosion, source);   // los monstruos la oyen a 2,5 veces su radio de audición
         if (fireRadius < 0f) fireRadius = radius * 0.6f;
         int n = Physics.OverlapSphereNonAlloc(center, radius, Overlap, ~0, QueryTriggerInteraction.Ignore);
         int hurt = 0;

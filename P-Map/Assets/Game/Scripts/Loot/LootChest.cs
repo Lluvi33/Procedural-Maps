@@ -19,7 +19,10 @@ public class LootChest : MonoBehaviour, IInteractable, IInteractHint, IPlacedPro
     public static event Action<LootChest, GameObject> Opened;
 
     public LootPool pool;
-    [Range(0f, 1f)] public float itemChance = 0.25f;
+    [Tooltip("Probabilidad de llevar algo (2026-12-16: 0,4; antes 0,25).")]
+    [Range(0f, 1f)] public float itemChance = 0.4f;
+    [Tooltip("Lo más largo que cabe dentro (m). Lo que mide más (el báculo) no sale en cofres.")]
+    public float maxItemLength = 0.7f;
     [Tooltip("Tapa: gira en su X local (bisagra atrás).")]
     public Transform lid;
     public float openAngle = 105f;
@@ -37,7 +40,7 @@ public class LootChest : MonoBehaviour, IInteractable, IInteractHint, IPlacedPro
 
     public void OnPlaced(int seed)
     {
-        Content = LootPool.Roll(pool, itemChance, new PcgRandom((ulong)(uint)seed ^ 0xC0FFEEul));
+        Content = LootPool.Roll(pool, itemChance, new PcgRandom((ulong)(uint)seed ^ 0xC0FFEEul), maxItemLength);
     }
 
     /// <summary>Lo que salió al abrirlo, si sigue dentro (nadie lo ha cogido ni se ha caído fuera).</summary>
@@ -75,7 +78,9 @@ public class LootChest : MonoBehaviour, IInteractable, IInteractHint, IPlacedPro
         {
             var p = itemPoint != null ? itemPoint : transform;
             // No cuelga del cofre: el cofre tiene física y un Rigidbody dentro de otro se lleva mal. Cuelga del módulo.
-            Item = Instantiate(Content, p.position, p.rotation * Quaternion.Euler(0f, 30f, 0f), transform.parent);
+            // Lo largo (espada) va recto, a lo largo del cofre; lo demás, algo girado.
+            float yaw = LootPool.Length(Content) > 0.4f ? 0f : 30f;
+            Item = Instantiate(Content, p.position, p.rotation * Quaternion.Euler(0f, yaw, 0f), transform.parent);
             Item.name = Content.name;
         }
         Opened?.Invoke(this, Item);

@@ -19,8 +19,8 @@ public class TorchOnlyLighting : MonoBehaviour, IGeneratedOrder
 
     public bool removeModuleLights = true;
     public bool disableOtherSceneLights = true;
-    [Tooltip("Luz base donde no llega ningún fuego: 0 = negro total, 0,05 = 5 %.")]
-    [Range(0f, 0.3f)] public float baseLight = 0.05f;
+    [Tooltip("Luz base donde no llega ningún fuego: 0 = negro total, 0,05 = 5 %. 2026-12-16: 0,12 (antes 0,05; petición: \"reduce la oscuridad general\").")]
+    [Range(0f, 0.3f)] public float baseLight = 0.12f;
     [Tooltip("Color de la luz base (un poco frío: penumbra).")]
     public Color baseTint = new Color(0.8f, 0.87f, 1f);
     [Range(0f, 1f)] public float skyReflections = 0f;

@@ -18,8 +18,13 @@ public static class TorchSetup
     static readonly Color FlameLightColor = new Color(1f, 0.62f, 0.3f);
 
     // Luz de cada fuego: x = intensidad, y = alcance (m). 2026-12-09 se subieron (más área; el brasero, más):
-    // antes pared 3/9, mano 2,4/9 y brasero 4/11.
-    public static readonly Vector2 WallLight = new Vector2(3.6f, 13f), HandLight = new Vector2(2.8f, 12f), BrazierLight = new Vector2(6.5f, 18f);
+    // antes pared 3/9, mano 2,4/9 y brasero 4/11. 2026-12-16 otra vez (petición: "reduce la oscuridad general y aumenta el
+    // área de iluminación de los calderos"): pared 3,6/13 → 4,2/15, mano 2,8/12 → 3,2/14, brasero 6,5/18 → 9/26.
+    public static readonly Vector2 WallLight = new Vector2(4.2f, 15f), HandLight = new Vector2(3.2f, 14f), BrazierLight = new Vector2(9f, 26f);
+    /// <summary>Valores de antes (UpgradeFlames pasa los prefabs que sigan con alguno de ellos a los de ahora).</summary>
+    static readonly Vector2[] OldWallLights = { new Vector2(3f, 9f), new Vector2(3.6f, 13f) },
+        OldHandLights = { new Vector2(2.4f, 9f), new Vector2(2.8f, 12f) },
+        OldBrazierLights = { new Vector2(4f, 11f), new Vector2(6.5f, 18f) };
     /// <summary>Antorcha objeto (mano o suelo): tope de luz sobre lo más cercano (TorchFlame.maxSurfaceLight).
     /// Con 5 (primera prueba) la pared pegada se veía lavada; con 2 queda naranja.</summary>
     public const float HandSurfaceLight = 2f;
@@ -183,20 +188,34 @@ public static class TorchSetup
         return ht;
     }
 
+    /// <summary>¿Queda algún prefab de fuego (pared, objeto, brasero) con la luz de antes? Barato: no abre los prefabs.</summary>
+    public static bool LightsNeedUpgrade()
+    {
+        foreach (var (path, olds) in new[] { (WallPath, OldWallLights), (TorchPath, OldHandLights), (BrazierPath, OldBrazierLights) })
+        {
+            var go = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            if (go == null) continue;
+            foreach (var tf in go.GetComponentsInChildren<TorchFlame>(true))
+                if (tf.flameLight != null && olds.Any(o => Mathf.Approximately(tf.baseIntensity, o.x) && Mathf.Approximately(tf.flameLight.range, o.y)))
+                    return true;
+        }
+        return false;
+    }
+
     /// <summary>
     /// Prefabs ya creados: sube intensidad y alcance de su luz a los valores nuevos si siguen con los antiguos
     /// (si se han ajustado a mano, no se tocan), pone el tope junto a paredes de la antorcha objeto y cambia la
     /// llama de malla por el fuego de partículas (si está el paquete).
     /// </summary>
-    static void UpgradeFlames()
+    public static void UpgradeFlames()
     {
         var list = new[]
         {
-            (WallPath, new Vector2(3f, 9f), WallLight, WallFx),
-            (TorchPath, new Vector2(2.4f, 9f), HandLight, HandFx),
-            (BrazierPath, new Vector2(4f, 11f), BrazierLight, BrazierFx),
+            (WallPath, OldWallLights, WallLight, WallFx),
+            (TorchPath, OldHandLights, HandLight, HandFx),
+            (BrazierPath, OldBrazierLights, BrazierLight, BrazierFx),
         };
-        foreach (var (path, old, now, fire) in list)
+        foreach (var (path, olds, now, fire) in list)
         {
             if (AssetDatabase.LoadAssetAtPath<GameObject>(path) == null) continue;
             var root = PrefabUtility.LoadPrefabContents(path);
@@ -205,7 +224,8 @@ public static class TorchSetup
             {
                 var l = tf.flameLight;
                 if (l == null) continue;
-                bool atOld = Mathf.Approximately(tf.baseIntensity, old.x) && Mathf.Approximately(l.range, old.y);
+                var old = olds.FirstOrDefault(o => Mathf.Approximately(tf.baseIntensity, o.x) && Mathf.Approximately(l.range, o.y));
+                bool atOld = old != Vector2.zero;
                 bool atNow = Mathf.Approximately(tf.baseIntensity, now.x) && Mathf.Approximately(l.range, now.y);
                 if (atOld)
                 {

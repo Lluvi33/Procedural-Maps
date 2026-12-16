@@ -7,8 +7,12 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// Cofres (en los puntos de loot del plan de poblado) y mesas (0-2 por sala) con 25 % de llevar un objeto,
-/// los objetos de relleno, la tabla de botín de prueba y su test. Son piezas, no módulos.
+/// Cofres (en los puntos de loot del plan de poblado, 40 % de llevar algo) y mesas (0-2 por sala, 35 %), botín suelto por el
+/// suelo (entrada "Loot", PG_LootSpot), los objetos de relleno, la tabla de botín de prueba y su test. Son piezas, no módulos.
+/// 2026-12-16 (petición: "aumenta el tamaño de los objetos y añade una corona, una espada y un báculo, todo low-poly solo para
+/// testear; coloca algunos items más"): objetos ~1,8 veces más grandes, corona, espada y báculo nuevos (el báculo, 1,3 m, no
+/// cabe en los cofres), más probabilidad en cofres y mesas y el botín suelto. Si falta alguno de los nuevos, se rehace todo
+/// (mismos GUID) y se añaden a la tabla de botín sin tocar lo demás.
 /// </summary>
 public static class LootSetup
 {
@@ -20,6 +24,10 @@ public static class LootSetup
     public const string PotionPath = Dir + "PG_Loot_Potion.prefab";
     public const string ScrollFirePath = Dir + "PG_Scroll_Firebolt.prefab";
     public const string ScrollPushPath = Dir + "PG_Scroll_Push.prefab";
+    public const string CrownPath = Dir + "PG_Loot_Crown.prefab";
+    public const string SwordPath = Dir + "PG_Loot_Sword.prefab";
+    public const string StaffPath = Dir + "PG_Loot_Staff.prefab";
+    public const string SpotPath = Dir + "PG_LootSpot.prefab";
     public const string PoolDir = "Assets/Game/Loot";
     public const string PoolPath = PoolDir + "/LP_Default.asset";
 
@@ -27,7 +35,8 @@ public static class LootSetup
     {
         PlayerSetup.CreateSpells();
         var oldChest = AssetDatabase.LoadAssetAtPath<GameObject>(ChestPath);
-        if (rebuild || oldChest == null || oldChest.GetComponent<Rigidbody>() == null || AssetDatabase.LoadAssetAtPath<GameObject>(ScrollPushPath) == null)
+        if (rebuild || oldChest == null || oldChest.GetComponent<Rigidbody>() == null || AssetDatabase.LoadAssetAtPath<GameObject>(ScrollPushPath) == null
+            || AssetDatabase.LoadAssetAtPath<GameObject>(StaffPath) == null || AssetDatabase.LoadAssetAtPath<GameObject>(SpotPath) == null)
         {
             var wood = ProjectSetup.Mat("M_ChestWood", new Color(0.4f, 0.25f, 0.13f), null);
             var iron = ProjectSetup.Mat("M_DoorIron", new Color(0.17f, 0.17f, 0.19f), null);
@@ -39,21 +48,61 @@ public static class LootSetup
             var straw = ProjectSetup.Mat("M_ChestStraw", new Color(0.78f, 0.64f, 0.32f), null);
             var fire = ProjectSetup.Mat("M_ScrollFire", new Color(1f, 0.45f, 0.1f), null);
             var push = ProjectSetup.Mat("M_ScrollPush", new Color(0.55f, 0.8f, 1f), null);
+            var steel = ProjectSetup.Mat("M_SwordSteel", new Color(0.62f, 0.64f, 0.68f), null);
+            var grip = ProjectSetup.Mat("M_SwordGrip", new Color(0.25f, 0.15f, 0.08f), null);
+            var brass = ProjectSetup.Mat("M_SwordBrass", new Color(0.55f, 0.42f, 0.18f), null);
+            var staffWood = ProjectSetup.Mat("M_StaffWood", new Color(0.3f, 0.19f, 0.1f), null);
+            var orb = ProjectSetup.Mat("M_StaffOrb", new Color(0.55f, 0.3f, 0.95f), null);
 
-            // ---- Objetos: raíz con Rigidbody + un collider; las piezas sin collider.
-            Save(Item("PG_Loot_Gold", "Bolsa de oro", "gold", new Vector3(0.16f, 0.12f, 0.16f), 0.4f, r =>
+            // ---- Objetos: raíz con Rigidbody + un collider; las piezas sin collider. Pivote en el suelo; los largos,
+            // tumbados a lo largo de su X.
+            Save(Item("PG_Loot_Gold", "Bolsa de oro", "gold", new Vector3(0.28f, 0.23f, 0.28f), 0.8f, r =>
             {
-                Part(r, PrimitiveType.Sphere, "Bag", new Vector3(0f, 0.055f, 0f), new Vector3(0.15f, 0.11f, 0.15f), gold);
-                Part(r, PrimitiveType.Cylinder, "Tie", new Vector3(0f, 0.11f, 0f), new Vector3(0.05f, 0.015f, 0.05f), iron);
+                Part(r, PrimitiveType.Sphere, "Bag", new Vector3(0f, 0.1f, 0f), new Vector3(0.27f, 0.2f, 0.27f), gold);
+                Part(r, PrimitiveType.Cylinder, "Tie", new Vector3(0f, 0.2f, 0f), new Vector3(0.09f, 0.025f, 0.09f), iron);
             }), GoldPath);
-            Save(Item("PG_Loot_Gem", "Gema", "gem", new Vector3(0.09f, 0.09f, 0.09f), 0.1f, r =>
-                Part(r, PrimitiveType.Cube, "Gem", new Vector3(0f, 0.045f, 0f), new Vector3(0.065f, 0.065f, 0.065f), gem, new Vector3(45f, 0f, 45f))), GemPath);
-            Save(Item("PG_Loot_Potion", "Poción", "potion", new Vector3(0.09f, 0.2f, 0.09f), 0.3f, r =>
+            Save(Item("PG_Loot_Gem", "Gema", "gem", new Vector3(0.17f, 0.17f, 0.17f), 0.2f, r =>
+                Part(r, PrimitiveType.Cube, "Gem", new Vector3(0f, 0.085f, 0f), new Vector3(0.12f, 0.12f, 0.12f), gem, new Vector3(45f, 0f, 45f))), GemPath);
+            Save(Item("PG_Loot_Potion", "Poción", "potion", new Vector3(0.17f, 0.33f, 0.17f), 0.5f, r =>
             {
-                Part(r, PrimitiveType.Sphere, "Body", new Vector3(0f, 0.05f, 0f), new Vector3(0.09f, 0.1f, 0.09f), potion);
-                Part(r, PrimitiveType.Cylinder, "Neck", new Vector3(0f, 0.12f, 0f), new Vector3(0.03f, 0.035f, 0.03f), potion);
-                Part(r, PrimitiveType.Cylinder, "Cork", new Vector3(0f, 0.165f, 0f), new Vector3(0.032f, 0.012f, 0.032f), table);
+                Part(r, PrimitiveType.Sphere, "Body", new Vector3(0f, 0.095f, 0f), new Vector3(0.17f, 0.19f, 0.17f), potion);
+                Part(r, PrimitiveType.Cylinder, "Neck", new Vector3(0f, 0.22f, 0f), new Vector3(0.055f, 0.06f, 0.055f), potion);
+                Part(r, PrimitiveType.Cylinder, "Cork", new Vector3(0f, 0.3f, 0f), new Vector3(0.06f, 0.022f, 0.06f), table);
             }), PotionPath);
+            Save(Item("PG_Loot_Crown", "Corona", "crown", new Vector3(0.31f, 0.17f, 0.31f), 1.2f, r =>
+            {
+                // Aro de 8 placas, 8 puntas en rombo y 4 gemas.
+                for (int i = 0; i < 8; i++)
+                {
+                    float a = i * 45f, rad = a * Mathf.Deg2Rad;
+                    var dir = new Vector3(Mathf.Sin(rad), 0f, Mathf.Cos(rad));
+                    Part(r, PrimitiveType.Cube, "Band", dir * 0.135f + Vector3.up * 0.045f, new Vector3(0.115f, 0.09f, 0.02f), gold, new Vector3(0f, a, 0f));
+                    Part(r, PrimitiveType.Cube, "Spike", dir * 0.135f + Vector3.up * 0.115f, new Vector3(0.04f, 0.04f, 0.015f), gold, new Vector3(0f, a, 45f));
+                    if (i % 2 == 0) Part(r, PrimitiveType.Sphere, "Jewel", dir * 0.148f + Vector3.up * 0.045f, new Vector3(0.035f, 0.035f, 0.02f), i % 4 == 0 ? potion : gem, new Vector3(0f, a, 0f));
+                }
+            }), CrownPath);
+            Save(Item("PG_Loot_Sword", "Espada", "sword", new Vector3(0.7f, 0.05f, 0.16f), 1.5f, r =>
+            {
+                Part(r, PrimitiveType.Cube, "Blade", new Vector3(0.08f, 0.02f, 0f), new Vector3(0.5f, 0.012f, 0.05f), steel);
+                Part(r, PrimitiveType.Cube, "Tip", new Vector3(0.33f, 0.02f, 0f), new Vector3(0.035f, 0.012f, 0.035f), steel, new Vector3(0f, 45f, 0f));
+                Part(r, PrimitiveType.Cube, "Guard", new Vector3(-0.185f, 0.02f, 0f), new Vector3(0.03f, 0.03f, 0.16f), brass);
+                Part(r, PrimitiveType.Cylinder, "Grip", new Vector3(-0.255f, 0.02f, 0f), new Vector3(0.03f, 0.06f, 0.03f), grip, new Vector3(0f, 0f, 90f));
+                Part(r, PrimitiveType.Sphere, "Pommel", new Vector3(-0.328f, 0.022f, 0f), new Vector3(0.045f, 0.045f, 0.045f), brass);
+            }), SwordPath);
+            Save(Item("PG_Loot_Staff", "Báculo", "staff", new Vector3(1.3f, 0.11f, 0.11f), 1.2f, r =>
+            {
+                Part(r, PrimitiveType.Cylinder, "Shaft", new Vector3(-0.04f, 0.03f, 0f), new Vector3(0.04f, 0.575f, 0.04f), staffWood, new Vector3(0f, 0f, 90f));
+                Part(r, PrimitiveType.Cylinder, "Ferrule", new Vector3(-0.62f, 0.03f, 0f), new Vector3(0.045f, 0.03f, 0.045f), iron, new Vector3(0f, 0f, 90f));
+                Part(r, PrimitiveType.Sphere, "Orb", new Vector3(0.595f, 0.055f, 0f), new Vector3(0.1f, 0.1f, 0.1f), orb);
+                for (int i = 0; i < 3; i++)
+                    Part(r, PrimitiveType.Cube, "Claw", new Vector3(0.56f, 0.055f, 0f) + Quaternion.Euler(i * 120f, 0f, 0f) * new Vector3(0f, 0.045f, 0f),
+                         new Vector3(0.09f, 0.018f, 0.018f), brass, new Vector3(i * 120f, 0f, 0f));
+            }), StaffPath);
+
+            // ---- Botín suelto (sin collider: el objeto sale al colocarlo, de la tabla de botín).
+            var spot = new GameObject("PG_LootSpot");
+            spot.AddComponent<LootSpot>().pool = Pool();
+            Save(spot, SpotPath);
             Save(Scroll("PG_Scroll_Firebolt", AssetDatabase.LoadAssetAtPath<Spell>(PlayerSetup.FireboltPath), paper, fire), ScrollFirePath);
             Save(Scroll("PG_Scroll_Push", AssetDatabase.LoadAssetAtPath<Spell>(PlayerSetup.PushPath), paper, push), ScrollPushPath);
 
@@ -126,6 +175,21 @@ public static class LootSetup
             EditorUtility.SetDirty(pool);
             AssetDatabase.SaveAssets();
         }
+        // Los nuevos (2026-12-16), si aún no están: se añaden sin tocar lo demás.
+        bool added = false;
+        foreach (var (path, weight) in new[] { (CrownPath, 6), (SwordPath, 6), (StaffPath, 5) })
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            if (prefab == null || pool.entries.Any(e => e.prefab == prefab)) continue;
+            pool.entries.Add(new LootPool.Entry { prefab = prefab, weight = weight });
+            added = true;
+        }
+        if (added)
+        {
+            EditorUtility.SetDirty(pool);
+            AssetDatabase.SaveAssets();
+            Debug.Log("[Setup] Corona, espada y báculo añadidos a la tabla de botín.");
+        }
         return pool;
     }
 
@@ -148,13 +212,13 @@ public static class LootSetup
     static GameObject Scroll(string name, Spell spell, Material paper, Material ribbon)
     {
         var go = new GameObject(name);
-        Part(go.transform, PrimitiveType.Cylinder, "Roll", new Vector3(0f, 0.03f, 0f), new Vector3(0.055f, 0.12f, 0.055f), paper, new Vector3(0f, 0f, 90f));
-        Part(go.transform, PrimitiveType.Cylinder, "Ribbon", new Vector3(0f, 0.03f, 0f), new Vector3(0.06f, 0.015f, 0.06f), ribbon, new Vector3(0f, 0f, 90f));
+        Part(go.transform, PrimitiveType.Cylinder, "Roll", new Vector3(0f, 0.05f, 0f), new Vector3(0.1f, 0.2f, 0.1f), paper, new Vector3(0f, 0f, 90f));
+        Part(go.transform, PrimitiveType.Cylinder, "Ribbon", new Vector3(0f, 0.05f, 0f), new Vector3(0.106f, 0.025f, 0.106f), ribbon, new Vector3(0f, 0f, 90f));
         var col = go.AddComponent<BoxCollider>();
-        col.size = new Vector3(0.25f, 0.06f, 0.06f);
-        col.center = new Vector3(0f, 0.03f, 0f);
+        col.size = new Vector3(0.42f, 0.1f, 0.1f);
+        col.center = new Vector3(0f, 0.05f, 0f);
         var rb = go.AddComponent<Rigidbody>();
-        rb.mass = 0.1f;
+        rb.mass = 0.15f;
         rb.interpolation = RigidbodyInterpolation.Interpolate;
         go.AddComponent<SpellPickup>().spell = spell;
         return go;
@@ -214,7 +278,23 @@ public static class LootSetup
             slot = SlotType.Prop, clearRadius = 0.8f, inCorridors = false, perRoom = new Vector2Int(0, 2), snapRotation = true,
             clearBox = new Vector3(0.75f, 0.4f, 0.45f),
         });
+        AddLooseLoot(placer);
         EditorUtility.SetDirty(placer);
+    }
+
+    /// <summary>Botín suelto por el suelo de las salas (entrada "Loot", al final: no cambia lo demás). Devuelve si lo añadió.</summary>
+    public static bool AddLooseLoot(PropPlacer placer)
+    {
+        if (placer.entries.Any(e => e.name == "Loot")) return false;
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(SpotPath);
+        if (prefab == null) return false;
+        placer.entries.Add(new PropPlacer.Entry
+        {
+            name = "Loot", prefab = prefab, count = 8, oneInStartRoom = true, slot = SlotType.Prop, clearRadius = 0.45f,
+            inCorridors = false, wallGap = 0.35f,
+        });
+        EditorUtility.SetDirty(placer);
+        return true;
     }
 
     // ------------------------------------------------------------------ test
@@ -280,7 +360,7 @@ public static class LootSetup
                 }
         }
         float rate = containers > 0 ? (float)full / containers : 0f;
-        if (rate < 0.15f || rate > 0.35f) Fail($"llevan algo el {rate:P0} (esperado ~25 %)");
+        if (rate < 0.27f || rate > 0.5f) Fail($"llevan algo el {rate:P0} (esperado ~38 %)");
         if (tables < maps) Fail($"muy pocas mesas: {tables} en {maps} mapas");
         if (roomsWith2 == 0) Fail("ninguna sala con varias mesas");
         if (againstWall < chests * 0.6f) Fail($"solo {againstWall}/{chests} cofres de espaldas a una pared");

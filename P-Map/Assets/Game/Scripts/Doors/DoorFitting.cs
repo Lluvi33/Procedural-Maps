@@ -10,8 +10,9 @@ public static class DoorFitting
     /// Pared encima del hueco (a 'height' m): devuelve si hay pared a los dos lados del plano de la puerta
     /// y el centro en Z local del conector de lo que haya. En la unión de dos pasillos no hay pared: centro 0.
     /// </summary>
-    public static bool WallAbove(Transform connector, out float center, float height = 3f, float probe = 1f)
+    public static bool WallAbove(Transform connector, out float center, float height = -1f, float probe = 1f)
     {
+        if (height < 0f) height = ProcGen.DoorSize.Height + 0.2f;   // justo encima del hueco (antes 3 m con puertas de 2,5)
         center = 0f;
         Vector3 o = connector.position + Vector3.up * height;
         Vector3 f = connector.forward;

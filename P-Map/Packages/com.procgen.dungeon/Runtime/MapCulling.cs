@@ -20,7 +20,8 @@ namespace ProcGen
         [Header("Niebla")]
         public bool fog = true;
         public Color fogColor = new Color(0.02f, 0.02f, 0.03f);
-        [Range(0f, 1f)] public float fogStartFraction = 0.35f;
+        [Tooltip("Dónde empieza la niebla, en tanto por uno de viewDistance. 2026-12-16: 0,5 (antes 0,35: oscurecía desde los 11 m).")]
+        [Range(0f, 1f)] public float fogStartFraction = 0.5f;
 
         MapBuilder _builderField;
         MapBuilder _builder => _builderField != null ? _builderField : (_builderField = GetComponent<MapBuilder>());

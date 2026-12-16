@@ -19,27 +19,41 @@ public class LootPool : ScriptableObject
 
     public List<Entry> entries = new List<Entry>();
 
-    /// <summary>Uno al azar según los pesos (null si no hay nada).</summary>
-    public GameObject Pick(PcgRandom rng)
+    /// <summary>
+    /// Uno al azar según los pesos (null si no hay nada). Solo entre los que miden como mucho 'maxLength' de largo
+    /// (2026-12-16: el báculo no cabe en un cofre).
+    /// </summary>
+    public GameObject Pick(PcgRandom rng, float maxLength = float.MaxValue)
     {
         int total = 0;
-        foreach (var e in entries) if (e.prefab != null) total += e.weight;
+        foreach (var e in entries) if (Fits(e, maxLength)) total += e.weight;
         if (total <= 0) return null;
         int r = rng.Range(total);
         foreach (var e in entries)
         {
-            if (e.prefab == null) continue;
+            if (!Fits(e, maxLength)) continue;
             if (r < e.weight) return e.prefab;
             r -= e.weight;
         }
         return null;
     }
 
-    /// <summary>Tirada de un contenedor: con probabilidad 'chance' (0-1) sale un objeto de 'pool'. Determinista con 'rng'.</summary>
-    public static GameObject Roll(LootPool pool, float chance, PcgRandom rng)
+    static bool Fits(Entry e, float maxLength) => e.prefab != null && Length(e.prefab) <= maxLength;
+
+    /// <summary>Lo más largo del objeto en planta (m), según el BoxCollider de su raíz (0 si no tiene).</summary>
+    public static float Length(GameObject prefab)
+    {
+        var c = prefab != null ? prefab.GetComponent<BoxCollider>() : null;
+        if (c == null) return 0f;
+        var s = prefab.transform.localScale;
+        return Mathf.Max(c.size.x * Mathf.Abs(s.x), c.size.z * Mathf.Abs(s.z));
+    }
+
+    /// <summary>Tirada de un contenedor: con probabilidad 'chance' (0-1) sale un objeto de 'pool' que mida ≤ 'maxLength'. Determinista con 'rng'.</summary>
+    public static GameObject Roll(LootPool pool, float chance, PcgRandom rng, float maxLength = float.MaxValue)
     {
         int roll = rng.Range(1000);   // siempre se tira, para que el resultado no cambie la secuencia
-        var pick = pool != null ? pool.Pick(rng) : null;
+        var pick = pool != null ? pool.Pick(rng, maxLength) : null;
         return roll < Mathf.RoundToInt(chance * 1000f) ? pick : null;
     }
 }

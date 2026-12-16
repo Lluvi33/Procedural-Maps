@@ -11,7 +11,7 @@ using UnityEngine;
 ///   Corridor_Run_2 … Corridor_Run_40: pasillos rectos de una pieza, 4 m de ancho y 2-40 m de largo (4 m de alto)
 ///   Corridor_Stairs (escalera, 3×12, sube un piso)
 /// Reglas (2026-12-14, rehecho tras "parece un laberinto, no una mazmorra"; ver el dibujo del usuario en CLAUDE.md):
-///   - Las salas se abren por puertas de 2 m (conector Normal) en el centro de cada lado; nunca se unen a otra sala.
+///   - Las salas se abren por puertas de 2,6 × 3,2 m (DoorSize; antes 2 × 2,5) (conector Normal) en el centro de cada lado; nunca se unen a otra sala.
 ///   - Un pasillo une dos salas de frente, de puerta a puerta, de una sola pieza (sin juntas ni marcos por medio).
 ///     El generador (LayoutGenerator, estilo Planned) coloca las salas en una rejilla y elige el largo exacto.
 ///   - Los pasillos de 10 m o más llevan puertas laterales cada 6 m para salitas a los lados (las que no se usan se tapan).
@@ -33,7 +33,7 @@ public static class DungeonModulesSetup
     const float Slab = 0.2f;         // losas de suelo y techo
     const float RoomH = 4.6f;        // altura libre de las salas (5 m con las losas)
     const float CorridorH = 3.6f;    // altura libre de los pasillos (4 m con las losas)
-    const float DoorW = 2f, DoorH = 2.5f;
+    const float DoorW = DoorSize.Width, DoorH = DoorSize.Height;   // 2,6 × 3,2 (antes 2 × 2,5; ver DoorSize)
     const float WideW = 4f;          // unión ancha de pasillos
 
     // Los módulos se dibujan con el origen en su esquina sur-oeste; el pivote (centro de la celda 0) queda a 0,25 m.
@@ -66,7 +66,25 @@ public static class DungeonModulesSetup
             }
             else if (set != null && AssetDatabase.LoadAssetAtPath<ModuleDefinition>($"{DefsDir}/MD_Room_FragileMedium.asset") == null)
                 AddFragileRooms(set);
+            else if (set != null && DoorsOutdated())
+            {
+                // 2026-12-16: puertas de 2,6 × 3,2 m (DoorSize) para que pasen los monstruos. Los conectores no se mueven: los
+                // mapas salen iguales; solo cambian paredes, marco, tapón y puertas.
+                Debug.Log($"[Setup] Puertas más grandes ({DoorW} × {DoorH} m): rehaciendo los módulos, el marco y el tapón...");
+                ProjectSetup.RebuildDoorParts();
+                Rebuild();
+            }
         };
+    }
+
+    /// <summary>¿Los módulos ya creados tienen huecos de puerta de otra medida? (mira el dintel de Room_Medium)</summary>
+    public static bool DoorsOutdated()
+    {
+        var room = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModulesDir}/Room_Medium.prefab");
+        if (room == null) return false;
+        foreach (var c in room.GetComponentsInChildren<BoxCollider>(true))
+            if (c.name.Contains("Lintel")) return Mathf.Abs(Mathf.Max(c.size.x, c.size.z) - DoorW) > 0.05f;
+        return false;
     }
 
     [MenuItem("Tools/ProcGen/8. Rehacer los módulos (salas 5/8/12 m, pasillos anchos y escalera)")]
@@ -93,7 +111,7 @@ public static class DungeonModulesSetup
         var corr = Mat("M_CorridorFloor", new Color(0.42f, 0.48f, 0.60f));
         var mats = new Mats { floor = floor, wall = wall, ceil = ceil, corridor = corr };
 
-        // 2. Salas: puertas de 2 m en el centro de cada lado. Nunca se unen a otra sala.
+        // 2. Salas: puertas (DoorSize) en el centro de cada lado. Nunca se unen a otra sala.
         var noRoom = new[] { "Room" };
         var small = Save(Room("Room_Small", 6f, 6f, mats, 1), new[] { "Room" }, 0.6f, -1, 2, noRoom);
         var medium = Save(Room("Room_Medium", 8f, 8f, mats, 2, spawns: true), new[] { "Room" }, 1f, -1, 2, noRoom);

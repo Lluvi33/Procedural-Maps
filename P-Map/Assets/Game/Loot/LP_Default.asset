@@ -20,6 +20,12 @@ MonoBehaviour:
   - prefab: {fileID: 7028546929531164935, guid: 0d42226408e68d54c8479441501b2e12, type: 3}
     weight: 20
   - prefab: {fileID: 1864341485403569430, guid: 6e632ec5eba06c540ba8f8745a6d6524, type: 3}
-    weight: 8
+    weight: 14
   - prefab: {fileID: 6366276570507314060, guid: a7d7d53d422c27840b55f2ea3c8e00cc, type: 3}
-    weight: 7
+    weight: 12
+  - prefab: {fileID: 2744462517394530557, guid: 019b02ae89693d346b9781467ae6c625, type: 3}
+    weight: 6
+  - prefab: {fileID: 4711363128972404694, guid: 9d1d8dfb23b13d1478724d7c156ef38d, type: 3}
+    weight: 6
+  - prefab: {fileID: 3665506409330449732, guid: 746ac1b67bd52ec4680c1679a776978c, type: 3}
+    weight: 5

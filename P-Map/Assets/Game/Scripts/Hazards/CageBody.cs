@@ -5,7 +5,11 @@ public class CageBody : MonoBehaviour
 {
     HangingCage _cage;
 
-    void Awake() => _cage = GetComponentInParent<HangingCage>();
+    void Awake()
+    {
+        _cage = GetComponentInParent<HangingCage>();
+        ImpactNoise.Ensure(gameObject, 2f);   // al caer se oye de lejos (monstruos, 2026-12-16)
+    }
 
     void OnCollisionEnter(Collision c)
     {

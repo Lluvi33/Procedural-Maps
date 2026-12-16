@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: MD_Room_FragileMediumLanding
   m_EditorClassIdentifier: ProcGen.Runtime::ProcGen.ModuleDefinition
   id: room_fragilemediumlanding
-  prefab: {fileID: 2948290100252205414, guid: 5c0c08d2665371247a497bb1bdd4a1bb, type: 3}
+  prefab: {fileID: 6537305203291761601, guid: 5c0c08d2665371247a497bb1bdd4a1bb, type: 3}
   tags:
   - Room
   - HoleLanding

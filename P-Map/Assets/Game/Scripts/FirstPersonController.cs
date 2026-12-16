@@ -3,7 +3,7 @@ using UnityEngine.InputSystem;
 
 /// <summary>
 /// Controlador en primera persona sencillo (Input System).
-/// WASD mover · Shift correr · Espacio saltar · ratón mirar · Esc soltar el ratón · clic para volver a capturarlo.
+/// WASD mover · Shift correr · Ctrl agacharse · Espacio saltar · ratón mirar · Esc soltar el ratón · clic para volver a capturarlo.
 /// Se puede empujar (explosiones, golpes) y, si tiene Health y muere, deja de moverse y cae al suelo.
 /// </summary>
 [RequireComponent(typeof(CharacterController))]
@@ -22,6 +22,14 @@ public class FirstPersonController : MonoBehaviour, IPushable
     [Tooltip("Campo de visión vertical de la cámara (grados). 75 vertical ≈ 106 horizontal en 16:9. Se puede cambiar en Play.")]
     [Range(40f, 120f)] public float fieldOfView = 75f;
 
+    [Header("Agacharse (Ctrl)")]
+    [Tooltip("Alto del jugador agachado (m). De pie, el del CharacterController (1,8). 2026-12-16, petición: \"que el personaje se agache con Ctrl\".")]
+    public float crouchHeight = 1.1f;
+    [Tooltip("Velocidad agachado (m/s). No se corre ni se salta.")]
+    public float crouchSpeed = 2f;
+    [Tooltip("Lo que tarda en agacharse o levantarse (s).")]
+    public float crouchTime = 0.18f;
+
     CharacterController _cc;
     Health _health;
     float _pitch;
@@ -32,6 +40,9 @@ public class FirstPersonController : MonoBehaviour, IPushable
     Vector3 _safePos;
     bool _hasSafe;
     float _safeTimer;
+    float _standHeight;
+    Vector3 _standCenter;
+    float _crouch;   // 0 de pie, 1 agachado
 
     /// <summary>Se ha salido del mapa y se le ha devuelto al último suelo (para tests y avisos).</summary>
     public event System.Action<Vector3> Rescued;
@@ -59,7 +70,56 @@ public class FirstPersonController : MonoBehaviour, IPushable
         _cc = GetComponent<CharacterController>();
         _health = GetComponent<Health>();
         if (cameraPivot != null) _pivotHeight = cameraPivot.localPosition;
+        _standHeight = _cc.height;
+        _standCenter = _cc.center;
         ApplyFov();
+    }
+
+    /// <summary>Agachado (o sin sitio para levantarse). Para el gameplay: ruido, sigilo...</summary>
+    public bool IsCrouching { get; private set; }
+    /// <summary>Lo que ha bajado la cabeza al agacharse (m).</summary>
+    public float CrouchDrop => _cc != null ? _standHeight - _cc.height : 0f;
+
+    /// <summary>
+    /// Agacharse o levantarse ('want'), poco a poco: encoge el CharacterController por arriba (los pies no se mueven) y
+    /// baja la cámara lo mismo. Si no hay sitio encima, sigue agachado aunque se suelte el Ctrl. Público para los tests.
+    /// </summary>
+    public void UpdateCrouch(bool want, float dt)
+    {
+        if (_cc == null) _cc = GetComponent<CharacterController>();
+        if (_cc == null) return;
+        if (_standHeight <= 0f) { _standHeight = _cc.height; _standCenter = _cc.center; }
+        if (!want && _crouch > 0f && !CanStand()) want = true;   // techo bajo: sigue agachado
+        IsCrouching = want;
+        _crouch = Mathf.MoveTowards(_crouch, want ? 1f : 0f, dt / Mathf.Max(0.01f, crouchTime));
+        float low = Mathf.Max(crouchHeight, _cc.radius * 2f + 0.05f);
+        float h = Mathf.Lerp(_standHeight, low, _crouch);
+        if (Mathf.Abs(h - _cc.height) < 1e-4f) return;
+        _cc.height = h;
+        _cc.center = _standCenter - Vector3.up * ((_standHeight - h) / 2f);
+    }
+
+    static readonly Collider[] StandHits = new Collider[16];
+
+    /// <summary>¿Cabe de pie? Mira el hueco entre la cabeza de ahora y la de pie (sin contarse a sí mismo ni lo que lleva agarrado).</summary>
+    public bool CanStand()
+    {
+        if (_cc == null) _cc = GetComponent<CharacterController>();
+        if (_cc == null) return true;
+        float r = _cc.radius * 0.95f;
+        var topNow = transform.TransformPoint(_cc.center + Vector3.up * (_cc.height / 2f - _cc.radius));
+        var topStand = transform.TransformPoint(_standCenter + Vector3.up * (_standHeight / 2f - _cc.radius + 0.02f));
+        if ((topStand - topNow).sqrMagnitude < 1e-6f) return true;
+        int n = Physics.OverlapCapsuleNonAlloc(topNow, topStand, r, StandHits, ~0, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++)
+        {
+            var c = StandHits[i];
+            if (c == null || c == _cc || c.transform.IsChildOf(transform)) continue;
+            var g = c.GetComponentInParent<Grabbable>();
+            if (g != null && g.IsHeld) continue;
+            return false;
+        }
+        return true;
     }
 
     Camera _cam;
@@ -98,6 +158,7 @@ public class FirstPersonController : MonoBehaviour, IPushable
         else if (mouse.leftButton.wasPressedThisFrame && Cursor.lockState != CursorLockMode.Locked) SetCursorLocked(true);
 
         bool dead = IsDead;
+        UpdateCrouch(!dead && (kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed), Time.deltaTime);
         if (InputLocked)
         {
             Vector2 look = mouse.delta.ReadValue() * mouseSensitivity;
@@ -113,7 +174,8 @@ public class FirstPersonController : MonoBehaviour, IPushable
             float sx = (Mathf.PerlinNoise(Time.time * 25f, 0f) - 0.5f) * 6f * _shake * _shake;
             float sy = (Mathf.PerlinNoise(0f, Time.time * 25f) - 0.5f) * 6f * _shake * _shake;
             cameraPivot.localRotation = Quaternion.Euler(_pitch + sx, sy, 35f * _deadBlend);
-            cameraPivot.localPosition = Vector3.Lerp(_pivotHeight, new Vector3(_pivotHeight.x, 0.3f, _pivotHeight.z), _deadBlend);
+            var standing = _pivotHeight + Vector3.down * CrouchDrop;   // agachado, la cámara baja lo mismo que la cabeza
+            cameraPivot.localPosition = Vector3.Lerp(standing, new Vector3(_pivotHeight.x, 0.3f, _pivotHeight.z), _deadBlend);
         }
 
         Vector2 input = Vector2.zero;
@@ -124,14 +186,14 @@ public class FirstPersonController : MonoBehaviour, IPushable
                 (kb.wKey.isPressed ? 1f : 0f) - (kb.sKey.isPressed ? 1f : 0f));
             if (input.sqrMagnitude > 1f) input.Normalize();
         }
-        float speed = kb.leftShiftKey.isPressed ? runSpeed : walkSpeed;
+        float speed = IsCrouching ? crouchSpeed : kb.leftShiftKey.isPressed ? runSpeed : walkSpeed;
         Vector3 move = (transform.right * input.x + transform.forward * input.y) * speed;
 
         bool grounded = _cc.isGrounded;
         if (grounded)
         {
             if (_verticalSpeed < 0f) _verticalSpeed = -2f;
-            if (!dead && kb.spaceKey.wasPressedThisFrame) _verticalSpeed = Mathf.Sqrt(jumpHeight * -2f * gravity);
+            if (!dead && !IsCrouching && kb.spaceKey.wasPressedThisFrame) _verticalSpeed = Mathf.Sqrt(jumpHeight * -2f * gravity);
         }
         _verticalSpeed += gravity * Time.deltaTime;
 

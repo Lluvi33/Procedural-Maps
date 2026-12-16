@@ -9,7 +9,10 @@ using UnityEngine;
 public class LootTable : MonoBehaviour, IPlacedProp
 {
     public LootPool pool;
-    [Range(0f, 1f)] public float itemChance = 0.25f;
+    [Tooltip("Probabilidad de tener algo encima (2026-12-16: 0,35; antes 0,25).")]
+    [Range(0f, 1f)] public float itemChance = 0.35f;
+    [Tooltip("Lo más largo que cabe encima (m).")]
+    public float maxItemLength = 1.36f;
     [Tooltip("Altura del tablero (m).")]
     public float topHeight = 0.8f;
     [Tooltip("Mitad del tablero donde puede caer el objeto (x, z), con margen.")]
@@ -22,11 +25,21 @@ public class LootTable : MonoBehaviour, IPlacedProp
     {
         if (Item != null) { if (Application.isPlaying) Destroy(Item); else DestroyImmediate(Item); }
         var rng = new PcgRandom((ulong)(uint)seed ^ 0x7AB1Eul);
-        var prefab = LootPool.Roll(pool, itemChance, rng);
+        var prefab = LootPool.Roll(pool, itemChance, rng, maxItemLength);
         if (prefab == null) return;
-        var local = new Vector3(rng.Range(-100, 101) / 100f * topHalfSize.x, topHeight + 0.01f, rng.Range(-100, 101) / 100f * topHalfSize.y);
+        float sx = rng.Range(-100, 101) / 100f, sz = rng.Range(-100, 101) / 100f;
+        int angle = rng.Range(360);
+        // Lo largo (espada, báculo) va a lo largo del tablero y sin salirse; lo demás, en cualquier sitio y giro.
+        float half = LootPool.Length(prefab) / 2f;
+        float hx = topHalfSize.x, hz = topHalfSize.y;
+        if (half > 0.25f)
+        {
+            hx = Mathf.Max(0f, topHalfSize.x + 0.15f - half);
+            angle = (angle < 180 ? 0 : 180) + (angle % 20) - 10;
+        }
+        var local = new Vector3(sx * hx, topHeight + 0.01f, sz * hz);
         // Cuelga del módulo, no de la mesa: los dos tienen física.
-        Item = Instantiate(prefab, transform.TransformPoint(local), transform.rotation * Quaternion.Euler(0f, rng.Range(360), 0f), transform.parent);
+        Item = Instantiate(prefab, transform.TransformPoint(local), transform.rotation * Quaternion.Euler(0f, angle, 0f), transform.parent);
         Item.name = prefab.name;
     }
 

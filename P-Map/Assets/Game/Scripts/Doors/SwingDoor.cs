@@ -44,7 +44,7 @@ public class SwingDoor : MonoBehaviour, IInteractable, IPushable
 
     [Tooltip("Relleno sobre el marco (inactivo): se activa donde no hay pared encima del hueco (unión de dos pasillos).")]
     public Transform header;
-    public float headerBottom = 2.58f;
+    public float headerBottom = ProcGen.DoorSize.Height + 0.08f;
 
     public int Id { get; set; } = -1;
 
@@ -134,7 +134,7 @@ public class SwingDoor : MonoBehaviour, IInteractable, IPushable
 
     /// <summary>Momento de inercia de una hoja que gira por un canto: m·L²/3.</summary>
     float Inertia => mass * LeafWidth * LeafWidth / 3f;
-    float LeafWidth => leaf != null ? leaf.size.x * leaf.transform.lossyScale.x : 1.9f;
+    float LeafWidth => leaf != null ? leaf.size.x * leaf.transform.lossyScale.x : ProcGen.DoorSize.Width - 0.1f;
     Vector3 LeafCenter => leaf != null ? leaf.transform.TransformPoint(leaf.center) : hinge.position;
 
     void GoFree()

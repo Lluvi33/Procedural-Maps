@@ -133,11 +133,11 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::OilJar
   spillPrefab: {fileID: 3540288369011069910, guid: b726bd92616ba7f478cc3c003cbbb193, type: 3}
-  spillLength: 45
+  spillLength: 100
   breakSpeed: 6
   mouth: {x: 0, y: 0.62, z: 0}
   pourAngle: 55
-  pourRate: {x: 3, y: 14}
+  pourRate: {x: 2.5, y: 8}
 --- !u!1 &4845953358641831564
 GameObject:
   m_ObjectHideFlags: 0

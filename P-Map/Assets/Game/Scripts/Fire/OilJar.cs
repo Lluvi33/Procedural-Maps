@@ -17,8 +17,8 @@ public class OilJar : MonoBehaviour
     public static Func<OilJar, Vector3, float, bool> PourRequest = (j, pos, amount) => { j.PourAt(pos, amount); return true; };
 
     public OilSpill spillPrefab;
-    [Tooltip("Aceite que lleva (unidades de 0,08 l: 45 ≈ 3,6 litros).")]
-    public int spillLength = 45;
+    [Tooltip("Aceite que lleva (unidades de 0,08 l: 100 ≈ 8 litros, unos 5 m² de charco). 2026-12-16: 100 (antes 45; petición: \"aumenta x2 al menos el área del aceite de las vasijas\").")]
+    public int spillLength = 100;
     [Tooltip("Velocidad de choque (m/s) a la que se rompe. Soltarla desde la mano no la rompe; lanzarla sí.")]
     public float breakSpeed = 6f;
 
@@ -27,8 +27,8 @@ public class OilJar : MonoBehaviour
     public Vector3 mouth = new Vector3(0f, 0.62f, 0f);
     [Tooltip("Inclinación (grados) a partir de la que el aceite sale por la boca.")]
     public float pourAngle = 55f;
-    [Tooltip("Aceite por segundo que sale recién pasada la inclinación / boca abajo.")]
-    public Vector2 pourRate = new Vector2(3f, 14f);
+    [Tooltip("Aceite por segundo que sale recién pasada la inclinación / boca abajo. 2026-12-16: 2,5-8 (antes 3-14): con el doble de aceite, tumbada vierte ~25 s y boca abajo ~12 s (antes ~7 y ~3).")]
+    public Vector2 pourRate = new Vector2(2.5f, 8f);
 
     public bool Broken { get; private set; }
     /// <summary>Aceite que le queda.</summary>

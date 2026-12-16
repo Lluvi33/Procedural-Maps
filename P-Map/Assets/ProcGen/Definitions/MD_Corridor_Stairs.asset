@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: MD_Corridor_Stairs
   m_EditorClassIdentifier: ProcGen.Runtime::ProcGen.ModuleDefinition
   id: corridor_stairs
-  prefab: {fileID: 8640101601194618248, guid: 15e6add2f6f9cef45b7c64b4b963cf17, type: 3}
+  prefab: {fileID: 8522121508768223672, guid: 15e6add2f6f9cef45b7c64b4b963cf17, type: 3}
   tags:
   - Corridor
   - Stairs

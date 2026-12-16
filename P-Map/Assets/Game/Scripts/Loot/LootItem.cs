@@ -18,6 +18,8 @@ public class LootItem : MonoBehaviour, IPickup
     [Tooltip("Identificador para la lógica de juego (p. ej. \"gold\", \"gem\").")]
     public string itemId = "item";
 
+    void Awake() => ImpactNoise.Ensure(gameObject);   // suena al caer (monstruos, 2026-12-16)
+
     public string GetPrompt(Interactor who) => $"Coger {displayName}";
     public bool CanInteract(Interactor who) => true;
     public void Interact(Interactor who) => PickupRequest(this, who);

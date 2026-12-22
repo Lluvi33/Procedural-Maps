@@ -1,0 +1,22 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 97a4961c14aa53343aef65e0a18bfc51, type: 3}
+  m_Name: SP_Freeze
+  m_EditorClassIdentifier: Assembly-CSharp::FreezeSpell
+  displayName: Hielo
+  color: {r: 0.65, g: 0.95, b: 1, a: 1}
+  cooldown: 2
+  range: 9
+  halfAngle: 28
+  freezeTime: 6
+  waterFreezeTime: 15
+  iceMaterial: {fileID: 2100000, guid: f26126c2625893b47a7055fc55550bfc, type: 2}

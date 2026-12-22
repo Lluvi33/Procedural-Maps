@@ -47,7 +47,7 @@ public static class FireSystem
         {
             if (i >= targets.Count) continue;
             var t = targets[i];
-            if (t == null || t == source || t.IsBurning || !t.canIgnite) continue;
+            if (t == null || t == source || t.IsBurning || !t.canIgnite || t.IsWet) continue;
             var p = t.FirePosition;
             if (Gap(firePos, ra, p, t.catchRadius) > radius) continue;
             if (lineOfSight && !Clear(Toward(firePos, ra, p), Toward(p, t.catchRadius, firePos), source, t)) continue;
@@ -77,7 +77,7 @@ public static class FireSystem
         {
             if (i >= targets.Count) continue;
             var t = targets[i];
-            if (t == null || t == source || t.IsBurning || !t.canIgnite) continue;
+            if (t == null || t == source || t.IsBurning || !t.canIgnite || t.IsWet) continue;
             var p = t.FirePosition;
             if (Gap(center, 0f, p, t.catchRadius) > radius || !Clear(center, Toward(p, t.catchRadius, center), source, t)) continue;
             if (Flammable.IgniteRequest(t)) lit++;

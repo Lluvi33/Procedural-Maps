@@ -5,19 +5,21 @@ using UnityEngine.AI;
 using UnityEngine.InputSystem;
 
 /// <summary>
-/// TESTEO (2026-12-16, petición: "el sistema de entrar, lootear, salir, entregar, volver a entrar; SUPER simple, mínimo
-/// código, solo testeo"). La versión de verdad (encargos, economía, gremio) es de la lógica de juego (Jordi): esto solo
-/// sirve para probar el mapa con un objetivo. Va en el MapBuilder; solo actúa en Play.
+/// TESTEO (2026-12-16; 2026-12-22 rehecho como base de la mazmorra, petición: "entrar a por un objeto que aparezca random,
+/// lotear objetos con bendiciones o maldiciones y pergaminos y añadirlos al inventario; el objeto final no va al
+/// inventario, es más grande, se lleva a mano y te hace ir más lento; el objetivo es salir de la dungeon con o sin el
+/// objeto"). La versión de verdad (encargos, economía, gremio) es de la lógica de juego (Jordi). Va en el MapBuilder;
+/// solo actúa en Play.
 ///
 /// Bucle:
 ///  1. Entrar: cada mapa generado es una expedición nueva (F5/F6 también: la anterior cuenta como abandonada).
-///  2. Lootear: lo que se coge con F (<see cref="LootItem"/>) va a la bolsa con su valor. La poción cura 30 si te falta vida.
-///  3. Encargo: un cáliz pesado (<see cref="QuestItem"/>) en la sala más lejana; se lleva agarrado (mantén F).
-///  4. Entregar: el cofre del gremio (<see cref="GuildChest"/>) de la sala inicial asegura la bolsa. Con el cáliz al lado,
-///     encargo completado.
-///  5. Salir: la salida (<see cref="ExpeditionExit"/>, F dos veces) termina la expedición; lo que llevas encima también
-///     cuenta. Si mueres, pierdes la bolsa (lo asegurado se queda).
-///  6. Volver a entrar: en el resumen, Intro genera otro mapa. El oro del gremio se conserva mientras dure el Play.
+///  2. Lootear: lo que se coge con F (<see cref="LootItem"/>, benditos y malditos) va a la bolsa (<see cref="Inventory"/>)
+///     con su valor; los pergaminos (<see cref="SpellPickup"/>) a la barra. La poción cura 30 si te falta vida.
+///  3. Objetivo: un objeto grande al azar (<see cref="QuestItem"/>) en una sala lejana; se lleva agarrado (mantén F) y frena.
+///  4. Salir (<see cref="ExpeditionExit"/>: el círculo donde empiezas): entrar en él con el objeto en brazos, o dentro
+///     mantener F. Con el objeto (en brazos o dejado en el círculo) = encargo completado: bolsa + recompensa.
+///     Sin él = retirada: te quedas la bolsa. Si mueres, Intro te levanta ahí mismo (solo en las pruebas).
+///  5. Volver a entrar: en el resumen, Intro genera otro mapa. El oro total se conserva mientras dure el Play.
 /// </summary>
 [RequireComponent(typeof(MapBuilder))]
 public class Expedition : MonoBehaviour, IGeneratedOrder
@@ -43,10 +45,13 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
     [Tooltip("Vida que cura la poción al cogerla (si te falta; si no, va a la bolsa).")]
     public float potionHeal = 30f;
 
-    [Header("Cáliz del encargo")]
-    public float chaliceMass = 14f;
-    [Tooltip("Distancia al cofre (o a la salida) a la que cuenta como entregado.")]
-    public float deliverRadius = 3.5f;
+    [Header("Salida (donde empiezas)")]
+    [Tooltip("Radio mínimo del círculo de salida; crece para abarcar todos los puntos de aparición.")]
+    public float exitRadius = 1.8f;
+
+    [Header("Objeto del encargo")]
+    [Tooltip("La sala del objeto se sortea entre las que están a al menos esta parte de la distancia (en salas) de la más lejana.")]
+    [Range(0f, 1f)] public float minFarShare = 0.6f;
 
     [Header("Materiales (los pone el setup)")]
     public Material goldMaterial;
@@ -60,7 +65,6 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
     // ---- estado
     public int Run { get; private set; }
     public int GuildGold { get; private set; }
-    public int Secured { get; private set; }
     public bool QuestDone { get; private set; }
     public bool Ended { get; private set; }
     // 2026-12-16: si el jugador tiene bolsa (Inventory), es esta: con capacidad, peso, objetos que se sueltan y lo maldito vale más.
@@ -69,15 +73,19 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
     public int BagCount => Bag != null ? Bag.Items.Count : _bag.Count;
     void ClearBag() { _bag.Clear(); var inv = Bag; if (inv != null) inv.Clear(); }
     public float RunTime => Time.time - _runStart;
-    public QuestItem Chalice { get; private set; }
-    public GuildChest Chest { get; private set; }
+    /// <summary>El objeto del encargo de este mapa (null si no se pudo colocar).</summary>
+    public QuestItem Objective { get; private set; }
     public ExpeditionExit Exit { get; private set; }
+    public Transform Player => _builder != null ? _builder.player : null;
+    int _objectiveFloor;
 
     readonly List<(string name, int value)> _bag = new List<(string, int)>();
     MapBuilder _builder;
     Health _playerHealth;
     float _runStart;
     int _runLooted, _runDeaths;
+    /// <summary>Muertes en esta expedición.</summary>
+    public int Deaths => _runDeaths;
     string _summary;
     GUIStyle _hud, _big;
 
@@ -104,7 +112,6 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
         if (Run > 0 && !Ended) PlaytestLog.Write("BUCLE", $"Expedición {Run} abandonada (mapa nuevo con F5/F6): se pierde la bolsa ({BagValue} oro).");
         Run++;
         ClearBag();
-        Secured = 0;
         QuestDone = false;
         Ended = false;
         _summary = null;
@@ -115,8 +122,8 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
         if (_playerHealth != null) _playerHealth.invulnerable = false;
         PlaceObjects(b);
         PlaytestLog.Write("BUCLE", $"Entra en la expedición {Run} (semilla {b.seed}, {b.Instances.Count} módulos). Gremio: {GuildGold} oro. " +
-                                   $"Cáliz en el módulo {(Chalice != null ? b.ModuleIndexAt(Chalice.transform.position).ToString() : "-")}, " +
-                                   $"a {(Chalice != null && b.player != null ? Vector3.Distance(Chalice.transform.position, b.player.position).ToString("0") : "?")} m en línea recta.");
+                                   $"Objetivo: {(Objective != null ? Objective.displayName : "-")} en el módulo {(Objective != null ? b.ModuleIndexAt(Objective.transform.position).ToString() : "-")}, " +
+                                   $"a {(Objective != null && b.player != null ? Vector3.Distance(Objective.transform.position, b.player.position).ToString("0") : "?")} m en línea recta.");
     }
 
     void HookPlayer()
@@ -152,55 +159,38 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
         PlaytestLog.Write("BUCLE", $"Botín: {item.displayName} (+{v}) en el módulo {_builder.ModuleIndexAt(item.transform.position)}. Bolsa: {BagValue} oro, {BagCount} objetos.");
     }
 
-    /// <summary>El cofre del gremio: asegura la bolsa y, con el cáliz al lado, completa el encargo.</summary>
-    public void Deliver()
+    /// <summary>¿El objeto sale con el jugador? En brazos, o dejado junto a la salida.</summary>
+    bool ObjectiveOut()
     {
-        if (Ended) return;
-        int v = BagValue;
-        if (v > 0)
-        {
-            Secured += v;
-            PlaytestLog.Write("BUCLE", $"Entrega en el cofre: {BagCount} objetos, {v} oro. Asegurado en esta expedición: {Secured}.");
-            ClearBag();
-        }
-        CheckChalice(Chest != null ? Chest.transform.position : transform.position);
+        if (Objective == null) return false;
+        if (Objective.IsCarried) return true;
+        return Exit != null && Exit.Contains(Objective.transform.position, 0.5f);
     }
 
-    void CheckChalice(Vector3 at)
-    {
-        if (QuestDone || Chalice == null) return;
-        if (Vector3.Distance(Chalice.transform.position, at) > deliverRadius) return;
-        QuestDone = true;
-        PlaytestLog.Write("BUCLE", $"¡Encargo completado! Cáliz entregado a los {RunTime:0} s.");
-        Destroy(Chalice.gameObject);
-        Chalice = null;
-    }
-
-    /// <summary>La salida: termina la expedición con éxito.</summary>
+    /// <summary>La salida: termina la expedición. Con el objeto, encargo completado; sin él, retirada con la bolsa.</summary>
     public void Leave()
     {
         if (Ended) return;
-        if (Exit != null) CheckChalice(Exit.transform.position);
-        if (Chest != null) CheckChalice(Chest.transform.position);
+        QuestDone = ObjectiveOut();
+        string objName = Objective != null ? Objective.displayName : "objeto";
+        if (QuestDone && Objective != null) { Destroy(Objective.gameObject); Objective = null; }
         int carried = BagValue;
-        int total = Secured + carried + (QuestDone ? questReward : 0);
+        int reward = QuestDone ? questReward : 0;
+        int total = carried + reward;
         GuildGold += total;
-        PlaytestLog.Write("BUCLE", $"Sale de la expedición {Run} a los {RunTime:0} s: asegurado {Secured} + encima {carried} + encargo {(QuestDone ? questReward : 0)} = {total}. Gremio: {GuildGold}.");
-        End($"EXPEDICIÓN {Run} COMPLETADA\n\nAsegurado en el cofre: {Secured}\nLo que llevabas encima: {carried}\n" +
-            $"Encargo (cáliz): {(QuestDone ? "+" + questReward : "no entregado")}\n\nTotal: {total} oro   ·   Gremio: {GuildGold} oro\nTiempo: {RunTime:0} s");
+        PlaytestLog.Write("BUCLE", $"Sale de la expedición {Run} a los {RunTime:0} s {(QuestDone ? "CON" : "SIN")} el objetivo: bolsa {carried} ({BagCount} objetos) + encargo {reward} = {total}. Total: {GuildGold}.");
+        End((QuestDone ? $"ENCARGO COMPLETADO\n\nHas sacado: {objName} (+{questReward})" : $"RETIRADA\n\nTe dejas: {objName} (sin recompensa del encargo)") +
+            $"\nBotín de la bolsa: {carried} oro ({BagCount} objetos)\n\nTotal: {total} oro   ·   Acumulado: {GuildGold} oro\nTiempo: {RunTime:0} s");
     }
 
     void OnPlayerDied(Health h, DamageInfo d)
     {
         if (Ended) return;
         _runDeaths++;
-        int lost = BagValue;
-        int total = Secured + (QuestDone ? questReward : 0);
-        GuildGold += total;
+        // En las pruebas la expedición sigue: Intro te levanta donde has caído (MapDebugHud), con la bolsa. En el juego de verdad se
+        // perdería (petición del 2026-12-22: "Intro no revive en el sitio"; antes generaba otro mapa).
         string cause = d.source != null ? $"{d.type} de {d.source.name}" : d.type.ToString();
-        PlaytestLog.Write("BUCLE", $"Muere en la expedición {Run} a los {RunTime:0} s ({cause}). Pierde la bolsa: {lost} oro. Se queda lo asegurado: {total}. Gremio: {GuildGold}.");
-        ClearBag();
-        End($"HAS MUERTO ({cause})\n\nBolsa perdida: {lost} oro\nAsegurado: {Secured}   ·   Encargo: {(QuestDone ? "+" + questReward : "no")}\n\nGremio: {GuildGold} oro\nTiempo: {RunTime:0} s");
+        PlaytestLog.Write("BUCLE", $"Muere en la expedición {Run} a los {RunTime:0} s ({cause}), {_runDeaths}.ª vez. Lleva {BagValue} oro en la bolsa.");
     }
 
     void End(string summary)
@@ -214,6 +204,9 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
 
     void Update()
     {
+        // Entrar en el círculo de salida con el objeto en brazos = salir con él (con él en brazos la F es para sujetarlo).
+        if (!Ended && Exit != null && Objective != null && Objective.IsCarried && Exit.Contains(Objective.Carrier.transform.position))
+            Leave();
         var kb = Keyboard.current;
         if (!Ended || kb == null) return;
         if (!kb.enterKey.wasPressedThisFrame && !kb.numpadEnterKey.wasPressedThisFrame) return;
@@ -224,31 +217,33 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
         _builder.Generate(MapBuilder.NewSeed());
     }
 
-    // ------------------------------------------------------------------ colocar cofre, salida y cáliz
+    // ------------------------------------------------------------------ colocar salida y objetivo
 
     void PlaceObjects(MapBuilder b)
     {
+        Objective = null;
+        Exit = null;
         var layout = b.CurrentLayout;
         if (layout == null || b.Instances.Count == 0) return;
         var rng = new PcgRandom(PcgRandom.Mix(layout.seed, 9500 + layout.attempt));
-        var start = b.Instances[0];
-        var startShape = b.Shapes[layout.modules[0].def];
         Physics.SyncTransforms();   // el mapa recién montado: que los rayos vean las paredes donde están
         var taken = new List<Vector3>();
         for (int i = 0; i < 4; i++) { var sp = b.GetSpawnPoint(i); if (sp != null) taken.Add(sp.position); }
 
-        // Cajas (centro y medio tamaño, en local: +Z hacia la sala) que tienen que quedar libres de paredes y objetos.
-        if (FindWallSpot(b, start, startShape, rng, taken, new Vector3(0f, 0.55f, 0f), new Vector3(0.65f, 0.45f, 0.4f), out var pos, out var rot))
+        // Salida: el sitio donde empiezas (2026-12-22): círculo en el suelo que abarca los puntos de aparición.
+        if (taken.Count > 0)
         {
-            Chest = GuildChest.Create(pos, rot, b.MapRoot, this);
-            taken.Add(pos);
+            var c = Vector3.zero;
+            foreach (var t in taken) c += t;
+            c /= taken.Count;
+            float r = exitRadius;
+            foreach (var t in taken) r = Mathf.Max(r, Vector3.Distance(Flat(t), Flat(c)) + 0.8f);
+            if (NavMesh.SamplePosition(c, out var floor, 2f, NavMesh.AllAreas)) c.y = floor.position.y;
+            Exit = ExpeditionExit.Create(c, r, b.MapRoot, this);
         }
-        else PlaytestLog.Write("AVISO", "No cabe el cofre del gremio en la sala inicial.");
-        if (FindWallSpot(b, start, startShape, rng, taken, new Vector3(0f, 1.35f, -0.3f), new Vector3(0.9f, 1.2f, 0.18f), out pos, out rot))
-            Exit = ExpeditionExit.Create(pos, rot, b.MapRoot, this);
-        else PlaytestLog.Write("AVISO", "No cabe la salida en la sala inicial.");
+        else PlaytestLog.Write("AVISO", "No hay punto de aparición para la salida.");
 
-        // Cáliz: en la sala de un piso más lejana (por saltos de módulo).
+        // Objetivo: sala de un piso al azar entre las lejanas (por saltos de módulo desde la inicial).
         int n = layout.modules.Count;
         var adj = new List<int>[n];
         for (int i = 0; i < n; i++) adj[i] = new List<int>();
@@ -259,41 +254,40 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
         hops[0] = 0;
         q.Enqueue(0);
         while (q.Count > 0) { int a = q.Dequeue(); foreach (int c in adj[a]) if (hops[c] < 0) { hops[c] = hops[a] + 1; q.Enqueue(c); } }
-        int best = -1;
+        var rooms = new List<int>();
+        int maxHops = 0;
         for (int m = 1; m < n; m++)
         {
             var s = b.Shapes[layout.modules[m].def];
             if (!s.def.HasTag("Room") || s.Floors != 1 || hops[m] < 0) continue;
-            if (best < 0 || hops[m] > hops[best]) best = m;
+            rooms.Add(m);
+            maxHops = Mathf.Max(maxHops, hops[m]);
         }
-        if (best < 0) return;
-        var center = b.Instances[best].transform.TransformPoint(WallSpots.LocalBounds(b.Shapes[layout.modules[best].def]).center);
-        if (NavMesh.SamplePosition(center, out var hit, 4f, NavMesh.AllAreas))
-            Chalice = QuestItem.Create(hit.position + Vector3.up * 0.05f, b.MapRoot, this);
-    }
-
-    bool FindWallSpot(MapBuilder b, Module inst, ModuleShape shape, PcgRandom rng, List<Vector3> taken, Vector3 boxCenter, Vector3 boxHalf,
-                      out Vector3 pos, out Quaternion rot)
-    {
+        var far = new List<int>();
+        foreach (int m in rooms) if (hops[m] >= Mathf.Max(1, Mathf.CeilToInt(maxHops * minFarShare))) far.Add(m);   // en orden de módulo: determinista
+        if (far.Count == 0) { PlaytestLog.Write("AVISO", "No hay sala para el objeto del encargo."); return; }
+        int room = far[rng.Range(far.Count)];
+        var inst = b.Instances[room];
+        var bounds = WallSpots.LocalBounds(b.Shapes[layout.modules[room].def]);
+        // Un sitio libre de la sala, no pegado a las puertas (así no tapa el paso); si no, el centro.
         var doors = new List<Vector3>();
         foreach (var c in inst.GetConnectors()) doors.Add(c.transform.position);
-        for (int tries = 0; tries < 80; tries++)
+        Vector3 spot = inst.transform.TransformPoint(bounds.center);
+        for (int tries = 0; tries < 40; tries++)
         {
-            if (!WallSpots.Find(inst, shape, rng, 0.55f, out pos, out rot, out _)) continue;
-            // Altura: la del suelo andable (2026-12-16, playtest: "se quedaba a media pared").
-            if (!NavMesh.SamplePosition(pos, out var nav, 1.5f, NavMesh.AllAreas) || Vector3.Distance(Flat(nav.position), Flat(pos)) > 0.8f) continue;
-            pos.y = nav.position.y;
+            float hx = Mathf.Max(0f, bounds.extents.x - 1.2f), hz = Mathf.Max(0f, bounds.extents.z - 1.2f);
+            var local = bounds.center + new Vector3((rng.Range(2001) / 1000f - 1f) * hx, 0f, (rng.Range(2001) / 1000f - 1f) * hz);
+            var p = inst.transform.TransformPoint(local);
+            if (!NavMesh.SamplePosition(p, out var nav, 1.5f, NavMesh.AllAreas) || Vector3.Distance(Flat(nav.position), Flat(p)) > 0.5f) continue;
             bool ok = true;
-            foreach (var d in doors) if (Vector3.Distance(Flat(d), Flat(pos)) < 2.8f) { ok = false; break; }
-            foreach (var t in taken) if (ok && Vector3.Distance(Flat(t), Flat(pos)) < 2.2f) ok = false;
-            if (!ok) continue;
-            // Nada donde va: ni paredes ni objetos (la caja empieza a 10 cm del suelo).
-            if (ok && Physics.CheckBox(pos + rot * boxCenter + Vector3.up * 0.05f, boxHalf, rot, ~0, QueryTriggerInteraction.Ignore)) ok = false;
-            if (ok) return true;
+            foreach (var d in doors) if (Vector3.Distance(Flat(d), Flat(nav.position)) < 2.5f) { ok = false; break; }
+            if (!ok || Physics.CheckBox(nav.position + Vector3.up * 0.6f, new Vector3(0.45f, 0.5f, 0.45f), Quaternion.identity, ~0, QueryTriggerInteraction.Ignore)) continue;
+            spot = nav.position;
+            break;
         }
-        pos = default;
-        rot = Quaternion.identity;
-        return false;
+        if (NavMesh.SamplePosition(spot, out var hit, 4f, NavMesh.AllAreas)) spot = hit.position;
+        Objective = QuestItem.Create(spot + Vector3.up * 0.05f, Quaternion.Euler(0f, rng.Range(360), 0f), b.MapRoot, this, rng);
+        _objectiveFloor = layout.modules[room].cell.y;
     }
 
     static Vector3 Flat(Vector3 v) { v.y = 0f; return v; }
@@ -309,8 +303,11 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
             _big = new GUIStyle(GUI.skin.box) { fontSize = 20, alignment = TextAnchor.MiddleCenter, wordWrap = true };
             _big.normal.textColor = Color.white;
         }
-        string quest = QuestDone ? "entregado" : Chalice == null ? "-" : Chest != null && Vector3.Distance(Chalice.transform.position, Chest.transform.position) <= deliverRadius ? "junto al cofre (entrégalo)" : "en la sala más lejana";
-        string text = $"Expedición {Run}  ·  {RunTime:0} s\nBolsa: {BagValue} oro ({BagCount})  ·  Asegurado: {Secured}\nEncargo — cáliz: {quest}\nGremio: {GuildGold} oro";
+        string where = Objective == null ? (QuestDone ? "sacado" : "-")
+            : Objective.IsCarried ? "¡en brazos! llévalo a la salida (vas lento)"
+            : Exit != null && Exit.Contains(Objective.transform.position, 0.5f) ? "en la salida: mantén [F] para salir con él"
+            : $"en una sala lejana (piso {_objectiveFloor + 1}); la salida es donde empezaste";
+        string text = $"Expedición {Run}  ·  {RunTime:0} s\nObjetivo: {(Objective != null ? Objective.displayName : "-")} — {where}\nBolsa: {BagValue} oro ({BagCount})  ·  Acumulado: {GuildGold} oro";
         var r = new Rect(Screen.width - 520, 10, 510, 80);
         var old = _hud.normal.textColor;
         _hud.normal.textColor = Color.black;

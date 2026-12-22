@@ -873,7 +873,7 @@ MonoBehaviour:
   - {fileID: 5919646177441814508, guid: d2883036d4377224a8167443cd9e2a07, type: 3}
   - {fileID: 1598828463271537000, guid: f68ce651a2dd3944386aca420f3df007, type: 3}
   - {fileID: 4575629432763926261, guid: cc4f06fa4d33eb0429fc3e22bae5d7d1, type: 3}
-  randomTotal: 2
+  randomTotal: 1
   minHopsFromStart: 3
   minDistanceFromStart: 30
   roomTag: Room
@@ -920,8 +920,8 @@ MonoBehaviour:
     value: 50
   defaultValue: 10
   potionHeal: 30
-  chaliceMass: 14
-  deliverRadius: 3.5
+  exitRadius: 1.8
+  minFarShare: 0.6
   goldMaterial: {fileID: 2100000, guid: a57720b842bfd2f4e86a4ee2ed4eaba5, type: 2}
   woodMaterial: {fileID: 2100000, guid: ef4b1faffb9e1c94fa7d9740170bcb05, type: 2}
   ironMaterial: {fileID: 2100000, guid: e2e674a4f9df7bd47959521b3b0b3ada, type: 2}
@@ -959,7 +959,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f373e54d187e05542bdaa8aaa040e546, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::DungeonMechanics
-  trapCount: 7
+  trapCount: 0
   spikePercent: 40
   dartPercent: 30
   releasePercent: 25
@@ -1267,10 +1267,11 @@ MonoBehaviour:
   startingSpells: []
   testScrolls:
   - {fileID: 11400000, guid: 786fcb9778332a34cbb04f030be2a6d1, type: 2}
-  - {fileID: 11400000, guid: 322d826bc90fb3f45a580e13048cfbc9, type: 2}
   - {fileID: 11400000, guid: f9b295a66d663b94d907e2e247c33f85, type: 2}
   - {fileID: 11400000, guid: ffec3f5f8b5ddb045802e842046659cf, type: 2}
   - {fileID: 11400000, guid: 0979f09d201b9014496199de721a8474, type: 2}
+  - {fileID: 11400000, guid: c03cb5df11a56384b9723ea2679bd978, type: 2}
+  - {fileID: 11400000, guid: a68f21174fa25e34da1b25e6bda5016c, type: 2}
   meleeName: Espada
   owner: {fileID: 0}
 --- !u!114 &1241094623
@@ -1666,16 +1667,19 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::FirstPersonController
   cameraPivot: {fileID: 1241094617}
-  walkSpeed: 4
-  runSpeed: 7
+  walkSpeed: 3.2
+  runSpeed: 5.4
   speedMultiplier: 1
+  carrySpeedMultiplier: 1
+  carryBlocksRun: 0
+  envSpeedMultiplier: 1
   invertMovement: 0
   maxStamina: 100
   runCost: 20
-  jumpCost: 12
-  staminaRegen: 18
-  regenDelay: 0.8
-  recoverTo: 30
+  jumpCost: 15
+  staminaRegen: 7
+  regenDelay: 1.5
+  recoverTo: 35
   staminaCostMultiplier: 1
   staminaRegenMultiplier: 1
   jumpHeight: 1.1
@@ -1685,8 +1689,10 @@ MonoBehaviour:
   rescueDrop: 25
   fieldOfView: 75
   crouchHeight: 1.1
-  crouchSpeed: 2
+  crouchSpeed: 1.6
   crouchTime: 0.18
+  knockDownAt: 9
+  knockDownTime: 1.3
 --- !u!143 &1901061304
 CharacterController:
   m_ObjectHideFlags: 0
@@ -1892,6 +1898,7 @@ MonoBehaviour:
   controlAmbient: 1
   rangeBonus: 0
   ambientMultiplier: 1
+  intensityMultiplier: 1
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

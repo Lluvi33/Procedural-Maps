@@ -287,14 +287,17 @@ public class Vine : MonoBehaviour
     }
 
     /// <summary>Agua (2026-12-16): apaga los nudos a ≤ 'radius' (los que ardían quedan quemados). Devuelve cuántos ardían.</summary>
-    public int Douse(Vector3 center, float radius)
+    public int Douse(Vector3 center, float radius) => Douse(p => (p - center).sqrMagnitude <= radius * radius);
+
+    /// <summary>Apaga los nudos que cumplan 'where'.</summary>
+    public int Douse(System.Func<Vector3, bool> where)
     {
         if (_active <= 0) return 0;   // nada ardiendo (lo normal): no recorre los nudos
         int out_ = 0;
         for (int i = 0; i < _state.Length; i++)
         {
             if (_state[i] != 1 && _state[i] != 2) continue;
-            if ((_world[i] - center).sqrMagnitude > radius * radius) continue;
+            if (!where(_world[i])) continue;
             if (_state[i] == 2) { _state[i] = 3; out_++; } else _state[i] = 0;
             _active--;
             _dirty = true;

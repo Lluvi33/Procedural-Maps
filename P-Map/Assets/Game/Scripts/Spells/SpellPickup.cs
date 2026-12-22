@@ -34,6 +34,7 @@ public class SpellPickup : MonoBehaviour, IPickup, IInteractHint
     public bool GiveTo(SpellBar bar)
     {
         if (bar == null || !bar.Add(spell)) return false;
+        PlaytestLog.Write("PERGAMINO", $"Coge {spell.displayName}{(transform.parent != null && transform.parent.name == "DungeonEvents" ? " (de la biblioteca)" : "")}. Tiene {bar.Total(spell)}.");
         gameObject.SetActive(false);
         if (Application.isPlaying) Destroy(gameObject);
         return true;

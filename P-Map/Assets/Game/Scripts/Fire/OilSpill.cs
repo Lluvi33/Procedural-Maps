@@ -128,7 +128,8 @@ public class OilSpill : MonoBehaviour, IPlacedProp
     readonly List<int> _activeBlocks = new List<int>();
     readonly List<int> _activeLights = new List<int>();
 
-    bool _dirty;
+    bool _dirty, _meshPending;
+    float _nextMesh;
     Mesh _mesh;
     static Mesh _sphere;
 
@@ -822,7 +823,15 @@ public class OilSpill : MonoBehaviour, IPlacedProp
         if (_fireAcc >= 0.1f) { Tick(_fireAcc); _fireAcc = 0f; }
         if (this == null) return;
         if (_contactFrame != Time.frameCount && _contact > 0f) _contact = Mathf.Max(0f, _contact - dt);
-        if (_dirty || Time.time < _rampUntil) RebuildMesh();
+        // Rehacer la malla cuesta según lo grande que es: los charcos grandes, menos veces por segundo (2026-12-22, playtest 4:
+        // cuatro derrames creciendo a la vez, 28 m², bajaban de 54 a 16 FPS).
+        if (_dirty || Time.time < _rampUntil) _meshPending = true;
+        if (_meshPending && Time.time >= _nextMesh)
+        {
+            _meshPending = false;
+            _nextMesh = Time.time + (_order.Count < 800 ? 0f : Mathf.Lerp(0.06f, 0.25f, (_order.Count - 800) / 2500f));
+            RebuildMesh();
+        }
         Animate();
     }
 
@@ -938,6 +947,24 @@ public class OilSpill : MonoBehaviour, IPlacedProp
                 _burnt++;
             }
         _dirty = true;
+        return out_;
+    }
+
+    /// <summary>Como el otro, para una zona cualquiera (una sala que se inunda).</summary>
+    public int Douse(Func<Vector3, bool> where)
+    {
+        if (!_hasCells) return 0;
+        int out_ = 0;
+        bool any = false;
+        foreach (int i in _order)
+        {
+            if ((_state[i] != Oil && _state[i] != Burning) || !where(CellPos(i))) continue;
+            if (_state[i] == Burning) out_++;
+            _state[i] = Burnt;
+            _burnt++;
+            any = true;
+        }
+        if (any) _dirty = true;
         return out_;
     }
 

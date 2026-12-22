@@ -35,12 +35,29 @@ public class TippingBrazier : MonoBehaviour
     /// <summary>Los carbones que soltó (para tests).</summary>
     public EmberGroup Embers { get; private set; }
 
-    void Awake() => GetComponent<Rigidbody>().centerOfMass = centerOfMass;
+    UnityEngine.AI.NavMeshObstacle _obstacle;
+
+    void Awake()
+    {
+        GetComponent<Rigidbody>().centerOfMass = centerOfMass;
+        if (!Application.isPlaying) return;
+        // Los monstruos lo rodean en vez de volcarlo al pasar (2026-12-22, playtest 3: se quemaban solos con sus brasas).
+        _obstacle = gameObject.AddComponent<UnityEngine.AI.NavMeshObstacle>();
+        _obstacle.shape = UnityEngine.AI.NavMeshObstacleShape.Capsule;
+        _obstacle.center = new Vector3(0f, 0.5f, 0f);
+        _obstacle.radius = 0.5f;
+        _obstacle.height = 1f;
+        _obstacle.carving = true;
+    }
 
     Flammable _fire;
     public Flammable Fire => _fire != null ? _fire : (_fire = GetComponent<Flammable>());
 
-    void FixedUpdate() => Check();
+    void FixedUpdate()
+    {
+        if (_obstacle != null && _obstacle.enabled && Vector3.Angle(transform.up, Vector3.up) >= tipAngle) _obstacle.enabled = false;
+        Check();
+    }
 
     /// <summary>Si está tumbado y ardiendo, se vuelca (público para los tests).</summary>
     public bool Check()

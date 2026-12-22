@@ -63,6 +63,11 @@ public class Flammable : MonoBehaviour
 
     int _exposedFrame = -1;
 
+    float _wetUntil;
+    /// <summary>Mojado: no prende hasta que se seca (si no, el agua y un fuego de al lado lo apagaban y encendían sin parar).</summary>
+    public bool IsWet => Application.isPlaying && Time.time < _wetUntil;
+    public void Wet(float seconds) => _wetUntil = Mathf.Max(_wetUntil, Time.time + seconds);
+
     public Vector3 FirePosition => firePoint != null ? firePoint.position : transform.position;
 
     void Awake()
@@ -92,7 +97,7 @@ public class Flammable : MonoBehaviour
     /// <summary>Un fuego cercano le da 'dt' segundos de contacto. Devuelve true si con eso se pidió encenderlo.</summary>
     public bool Expose(float dt)
     {
-        if (IsBurning || !canIgnite) return false;
+        if (IsBurning || !canIgnite || IsWet) return false;
         _exposedFrame = Time.frameCount;
         contact += dt;
         return contact >= igniteTime && IgniteRequest(this);

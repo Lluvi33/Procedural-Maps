@@ -60,7 +60,7 @@ public class Interactor : MonoBehaviour
     void Update()
     {
         var player = Owner.GetComponent<FirstPersonController>();
-        bool alive = player == null || !player.IsDead;
+        bool alive = player == null || player.CanAct;
         bool busy = _grabber != null && _grabber.Held != null;   // con algo agarrado, la F es para sujetarlo
         var target = alive && !busy ? Find() : null;
         Current = target != null && target.CanInteract(this) ? target : null;

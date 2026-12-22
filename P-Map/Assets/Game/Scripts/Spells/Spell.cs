@@ -3,7 +3,7 @@ using UnityEngine;
 /// <summary>
 /// Un hechizo de la barra (<see cref="SpellBar"/>). Es un asset: cada hechizo que se encuentra por el mapa es uno.
 /// Qué hechizos hay, cuánto cuestan y cómo mejoran es lógica de juego (Jordi): basta con heredar de aquí.
-/// Los de prueba (<see cref="FireboltSpell"/>, <see cref="PushSpell"/>) solo enseñan cómo tocan el mundo.
+/// Los de prueba (<see cref="FireboltSpell"/>, <see cref="LightSpell"/>) solo enseñan cómo tocan el mundo.
 /// </summary>
 public abstract class Spell : ScriptableObject
 {

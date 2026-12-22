@@ -7,7 +7,8 @@ using UnityEngine;
 /// Un archivo por Play en P-Map/Playtest/playtest_AAAAMMDD_HHMMSS.txt (carpeta fuera de git). Cada línea:
 ///   [  123.45] CATEGORÍA  mensaje
 /// Categorías: MAPA, BUCLE, MONSTRUO, PERSECUCIÓN, ATASCO, FOTO, JUGADOR, SALA, PERGAMINO, RENDIMIENTO, PICO, SUELO,
-/// MECANISMOS, TRAMPA, AGUA, FUEGO, AVISO, RESUMEN.
+/// MECANISMOS, TRAMPA, AGUA, FUEGO, AVISO, RESUMEN; y de los eventos (EventsLogger): ERROR, AJUSTES, EVENTOS, GAS, VIENTO,
+/// ALTAR, REGISTRO (muebles), SELLADA (llave y sala secreta), MARCA (F4, con captura al lado) y EXPEDICIÓN.
 /// Solo escribe en Play.
 /// </summary>
 public static class PlaytestLog

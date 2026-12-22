@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b24d7ff2f0b04a64d9a2cc4503d3ecc4, type: 3}
+  m_Name: SP_Water
+  m_EditorClassIdentifier: Assembly-CSharp::WaterSpell
+  displayName: Agua
+  color: {r: 0.25, g: 0.55, b: 0.95, a: 1}
+  cooldown: 3
+  duration: 3
+  speed: 15
+  range: 12
+  splashRadius: 0.8
+  streamRadius: 0.35
+  pushPerSecond: 5
+  puddleRadius: 0.8
+  puddleSeconds: 10
+  waterColor: {r: 0.45, g: 0.7, b: 1, a: 1}
+  waterMaterial: {fileID: 2100000, guid: f1ebe608ae9d33c4094c52fefca93e9c, type: 2}
+  puddleMaterial: {fileID: 2100000, guid: 4760af7135e496c4a900f975133736c4, type: 2}

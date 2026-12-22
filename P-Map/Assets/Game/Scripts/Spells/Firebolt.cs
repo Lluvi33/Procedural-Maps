@@ -9,6 +9,11 @@ public class Firebolt : MonoBehaviour
     float _travelled;
     public bool Exploded { get; private set; }
     static readonly RaycastHit[] Hits = new RaycastHit[16];
+    /// <summary>Las que están en vuelo (las salas con gas explotan si entra una).</summary>
+    public static readonly System.Collections.Generic.List<Firebolt> All = new System.Collections.Generic.List<Firebolt>();
+
+    void OnEnable() => All.Add(this);
+    void OnDisable() => All.Remove(this);
 
     public static Firebolt Launch(FireboltSpell spell, SpellCaster caster)
     {

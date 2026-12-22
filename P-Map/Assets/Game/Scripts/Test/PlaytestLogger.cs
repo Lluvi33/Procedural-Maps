@@ -167,7 +167,7 @@ public class PlaytestLogger : MonoBehaviour
             ai.DoorPushed += OnDoor;
             ai.Health.Damaged += OnMonsterDamaged;
             PlaytestLog.Write("MONSTRUO", $"{s.label} aparece en {Where(ai.transform.position)}, a {PlayerDist(ai.transform.position):0} m del jugador. " +
-                                          $"Vida {ai.Health.max:0}, vista {ai.visionRange} m/{ai.visionAngle}°, oído {ai.hearingRadius} m, persecución {ai.chaseSpeed} m/s.");
+                                          $"Vida {ai.Health.max:0}, vista {ai.visionRange} m/{ai.visionAngle}°, oído {ai.hearingRadius} m, persecución {ai.chaseSpeed * MonsterAI.SpeedScale:0.0} m/s.");
         }
     }
 
@@ -243,7 +243,7 @@ public class PlaytestLogger : MonoBehaviour
         var pos = ai.transform.position;
         float moved = Vector3.Distance(pos, s.lastPos);
         s.lastPos = pos;
-        bool wants = ai.Current != MonsterAI.State.Attack && ai.Current != MonsterAI.State.Dead && agent.enabled && agent.isOnNavMesh &&
+        bool wants = !ai.Held && !ai.Frozen && ai.Current != MonsterAI.State.Attack && ai.Current != MonsterAI.State.Dead && agent.enabled && agent.isOnNavMesh && !agent.isStopped &&
                      agent.hasPath && !agent.pathPending && agent.remainingDistance > agent.stoppingDistance + 0.6f;
         if (wants && moved < 0.15f)
         {
@@ -363,6 +363,8 @@ public class PlaytestLogger : MonoBehaviour
 
     void Summary()
     {
+        var ev = GetComponent<EventsLogger>();
+        if (ev != null) ev.Summary();
         PlaytestLog.Write("RESUMEN", $"{_now / 60f:0.0} min de juego · {_runs} mapa(s) · {_deaths} muerte(s) · daño recibido {_playerDamage:0}.");
         foreach (var kv in _damageBy) PlaytestLog.Write("RESUMEN", $"  daño al jugador por {kv.Key}: {kv.Value:0}");
         foreach (var s in _all)

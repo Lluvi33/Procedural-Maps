@@ -7,7 +7,7 @@ using UnityEngine.SceneManagement;
 
 /// <summary>
 /// TESTEO (2026-12-16, petición: "lo más básico de la guía + algunos elementos, mínimo código, solo testeo"):
-/// - bucle de expedición (<see cref="Expedition"/>: bolsa, cáliz del encargo, cofre del gremio, salida, resumen, volver);
+/// - bucle de expedición (<see cref="Expedition"/>: bolsa, objeto del encargo al azar, salida, resumen, volver);
 /// - pergaminos de Luz, Revelación y Rayo (assets en Assets/Game/Spells, prefabs PG_Scroll_* los hace LootSetup);
 /// - el Cinder (PG_Cinder, variante del golem en naranja con <see cref="CinderTraits"/>);
 /// - el registro de partida (<see cref="PlaytestLogger"/> → P-Map/Playtest/).
@@ -20,6 +20,10 @@ public static class ExpeditionSetup
     public const string LightPath = SpellDir + "/SP_Light.asset";
     public const string RevealPath = SpellDir + "/SP_Reveal.asset";
     public const string LightningPath = SpellDir + "/SP_Lightning.asset";
+    public const string WaterPath = SpellDir + "/SP_Water.asset";
+    public const string FreezePath = SpellDir + "/SP_Freeze.asset";
+    const string IceMatPath = SpellDir + "/M_SpellIce.mat";
+    const string WaterMatPath = SpellDir + "/M_SpellWater.mat";
     const string OrbMatPath = SpellDir + "/M_SpellOrb.mat";
     const string BeamMatPath = SpellDir + "/M_SpellBeam.mat";
     public const string CinderPath = "Assets/Game/Enemies/PG_Cinder.prefab";
@@ -94,6 +98,27 @@ public static class ExpeditionSetup
             s.cooldown = 3f;
             s.beamMaterial = Unlit(BeamMatPath, new Color(1.2f, 1.6f, 2.6f));
             AssetDatabase.CreateAsset(s, LightningPath);
+        }
+        if (AssetDatabase.LoadAssetAtPath<WaterSpell>(WaterPath) == null)
+        {
+            var s = ScriptableObject.CreateInstance<WaterSpell>();
+            s.displayName = "Agua";
+            s.color = new Color(0.25f, 0.55f, 0.95f);
+            s.cooldown = 3f;
+            s.waterMaterial = Unlit(WaterMatPath, new Color(0.3f, 0.5f, 0.75f));
+            // El mismo charco que deja un cántaro.
+            var jar = AssetDatabase.LoadAssetAtPath<GameObject>(DungeonMechanicsSetup.WaterJarPath);
+            s.puddleMaterial = jar != null && jar.GetComponent<WaterJar>().puddleMaterial != null ? jar.GetComponent<WaterJar>().puddleMaterial : s.waterMaterial;
+            AssetDatabase.CreateAsset(s, WaterPath);
+        }
+        if (AssetDatabase.LoadAssetAtPath<FreezeSpell>(FreezePath) == null)
+        {
+            var s = ScriptableObject.CreateInstance<FreezeSpell>();
+            s.displayName = "Hielo";
+            s.color = new Color(0.65f, 0.95f, 1f);
+            s.cooldown = 2f;
+            s.iceMaterial = Unlit(IceMatPath, new Color(0.6f, 0.85f, 1f));
+            AssetDatabase.CreateAsset(s, FreezePath);
         }
         AssetDatabase.SaveAssets();
     }
@@ -187,12 +212,12 @@ public static class ExpeditionSetup
         if (bar != null)
         {
             bool added = false;
-            foreach (var path in new[] { LightPath, RevealPath, LightningPath })
+            foreach (var path in new[] { LightPath, RevealPath, LightningPath, WaterPath, FreezePath })
             {
                 var sp = AssetDatabase.LoadAssetAtPath<Spell>(path);
                 if (sp != null && !bar.testScrolls.Contains(sp)) { bar.testScrolls.Add(sp); added = true; }
             }
-            if (added) { EditorUtility.SetDirty(bar); notes.Add("F8 da también Luz, Revelación y Rayo"); }
+            if (added) { EditorUtility.SetDirty(bar); notes.Add("F8 da también Luz, Revelación, Rayo, Agua y Hielo"); }
         }
         return notes;
     }

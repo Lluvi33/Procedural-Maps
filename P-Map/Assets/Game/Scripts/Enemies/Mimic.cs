@@ -10,7 +10,7 @@ using UnityEngine.AI;
 /// </summary>
 public class Mimic : MonoBehaviour
 {
-    public float biteDamage = 25f;
+    public float biteDamage = 15f;   // 25 hasta el playtest 4: con el golpe siguiente quitaba 43 en menos de 1 s
     public float health = 60f;
     public GameObject reward;
     public Material teethMaterial, tongueMaterial;

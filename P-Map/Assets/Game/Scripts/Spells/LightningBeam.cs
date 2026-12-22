@@ -15,7 +15,8 @@ public class LightningBeam : MonoBehaviour
     Vector3 _endPoint;
     readonly Vector3[] _pts = new Vector3[Points];
     readonly Dictionary<string, float> _damage = new Dictionary<string, float>();
-    int _ignited;
+    int _ignited, _water;
+    float _waterTick;
     static readonly RaycastHit[] Hits = new RaycastHit[32];
 
     public static LightningBeam Spawn(LightningSpell spell, SpellCaster caster)
@@ -58,6 +59,15 @@ public class LightningBeam : MonoBehaviour
         Vector3 dir = _eye.forward;
         Collider hitCol = Cast(_eye.position, dir, out _endPoint);
         float dt = Time.deltaTime;
+        // Agua en medio: el rayo se queda en ella y la electrifica entera.
+        _waterTick += dt;
+        bool pulse = _waterTick >= 0.2f;
+        if (Electric.Conduct(_eye.position, ref _endPoint, pulse ? _spell.damagePerSecond * _waterTick : 0f, _owner != null ? _owner.gameObject : gameObject, _spell.beamMaterial))
+        {
+            hitCol = null;   // no sigue hasta lo que haya detrás: el daño lo hace el agua
+            if (pulse && _water++ % 2 == 0) SoundFX.Play(SoundFX.Crackle, _endPoint, 0.8f, 1.4f, 20f);
+        }
+        if (pulse) _waterTick = 0f;
 
         // Daño, empuje, fuego y ruido.
         _tick += dt;
@@ -67,7 +77,10 @@ public class LightningBeam : MonoBehaviour
             _tick = 0f;
             var h = hitCol.GetComponentInParent<Health>();
             var src = _owner != null ? _owner.gameObject : gameObject;
-            var info = new DamageInfo(_spell.damagePerSecond * k, DamageType.Magic, _endPoint, dir * _spell.pushPerSecond * k, src);
+            var mon = hitCol.GetComponentInParent<MonsterAI>();
+            bool wet = mon != null && mon.IsWet;   // mojado (chorro, cántaro): conduce mejor
+            if (wet) mon.Stun(Electric.StunTime);
+            var info = new DamageInfo(_spell.damagePerSecond * k * (wet ? 1.5f : 1f), DamageType.Magic, _endPoint, dir * _spell.pushPerSecond * k, src);
             Hazards.Hit(hitCol, info);
             if (h != null)
             {
@@ -131,7 +144,7 @@ public class LightningBeam : MonoBehaviour
     {
         string dmg = "";
         foreach (var kv in _damage) dmg += $" {kv.Key} {kv.Value:0};";
-        PlaytestLog.Write("PERGAMINO", $"Rayo terminado: daño{(dmg.Length > 0 ? dmg : " ninguno")} fuegos prendidos {_ignited}.");
+        PlaytestLog.Write("PERGAMINO", $"Rayo terminado: daño{(dmg.Length > 0 ? dmg : " ninguno")} fuegos prendidos {_ignited}{(_water > 0 ? $", electrifica agua {_water * 0.2f:0.0} s" : "")}.");
         Destroy(gameObject);
     }
 }

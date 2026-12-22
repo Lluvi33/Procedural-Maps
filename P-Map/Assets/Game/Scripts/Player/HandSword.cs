@@ -78,7 +78,7 @@ public class HandSword : MonoBehaviour
     void Update()
     {
         var mouse = Mouse.current;
-        bool alive = _health == null || !_health.IsDead;
+        bool alive = _health == null || (!_health.IsDead && !(_health.TryGetComponent<FirstPersonController>(out var fpc) && fpc.IsDown));
         bool grabbing = _grabber != null && _grabber.Held != null;   // con algo agarrado, el clic izquierdo lo lanza
         // Con barra, el clic lo gestiona ella (solo si la espada está elegida).
         if (_bar == null && alive && !grabbing && mouse != null && FirstPersonController.InputLocked && mouse.leftButton.wasPressedThisFrame)

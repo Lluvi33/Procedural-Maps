@@ -41,6 +41,8 @@ public class Inventory : MonoBehaviour
     public float Weight { get { float w = 0f; foreach (var e in _items) w += e.mass; return w; } }
     public int Value { get { int v = 0; foreach (var e in _items) v += e.value; return v; } }
     public bool IsOpen { get; set; }
+    /// <summary>Índice del objeto elegido en la bolsa (-1 = vacía). Lo usa el altar.</summary>
+    public int Selected => _items.Count == 0 ? -1 : Mathf.Clamp(_sel, 0, _items.Count - 1);
     public float SpeedMultiplier { get; private set; } = 1f;
     public event Action<Inventory> Changed;
 

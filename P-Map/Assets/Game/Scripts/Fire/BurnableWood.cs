@@ -104,6 +104,8 @@ public class BurnableWood : MonoBehaviour
                 Destroy(gameObject);
                 break;
             case Kind.Table:
+                var furniture = GetComponent<Furniture>();   // armario, cómoda o caja: cae lo que llevaba
+                if (furniture != null) furniture.SpillAll();
                 var table = GetComponent<LootTable>();
                 if (table != null && table.Item != null) { var irb = table.Item.GetComponent<Rigidbody>(); if (irb != null) irb.WakeUp(); }
                 Destroy(gameObject);

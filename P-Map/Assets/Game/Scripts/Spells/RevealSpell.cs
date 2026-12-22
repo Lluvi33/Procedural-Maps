@@ -3,7 +3,7 @@ using UnityEngine;
 
 /// <summary>
 /// Pergamino de prueba (2026-12-16): Revelación. Descubre el mapa entero (Tab) y durante <see cref="duration"/> s marca en
-/// pantalla, a través de las paredes, los monstruos (rojo), el cáliz del encargo (dorado) y el botín cercano (amarillo).
+/// pantalla, a través de las paredes, los monstruos (rojo), el objeto del encargo (dorado) y el botín cercano (amarillo).
 /// </summary>
 [CreateAssetMenu(menuName = "ProcGen/Hechizos/Revelación")]
 public class RevealSpell : Spell

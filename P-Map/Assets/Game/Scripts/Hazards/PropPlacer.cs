@@ -193,6 +193,31 @@ public class PropPlacer : MonoBehaviour, IGeneratedOrder
         }
     }
 
+    /// <summary>
+    /// Deja hecha la rejilla de paso del módulo. Hay que llamarlo antes de tapar sus puertas (salas selladas): si no, contaría las
+    /// puertas como cerradas y no aceptaría ningún mueble.
+    /// </summary>
+    public void PrepareWalk(MapBuilder b, int module) => Walk(b, module);
+
+    /// <summary>
+    /// Coloca uno más después de <see cref="Place"/>, con las mismas reglas (pegado a la pared, sin tapar puertas ni cerrar el paso):
+    /// lo usa <see cref="DungeonEvents"/> para los muebles. 'near' = intentarlo ahí primero. Null si no cabe.
+    /// </summary>
+    public GameObject PlaceOne(MapBuilder b, Entry entry, int module, PcgRandom rng, int entryIndex, Vector3? near = null)
+    {
+        if (!Placed.TryGetValue(entry.name, out var list)) Placed[entry.name] = list = new List<GameObject>();
+        Transform at = null;
+        if (near.HasValue)
+        {
+            at = new GameObject("PlaceNear").transform;
+            at.position = near.Value;
+        }
+        int before = list.Count;
+        Spawn(b, entry, module, rng, null, list, b.CurrentLayout.seed, entryIndex, at);
+        if (at != null) DestroyImmediate(at.gameObject);
+        return list.Count > before ? list[list.Count - 1] : null;
+    }
+
     void Spawn(MapBuilder b, Entry entry, int module, PcgRandom rng, Vector3? avoid, List<GameObject> list, int seed, int entryIndex,
                Transform preferred = null)
     {

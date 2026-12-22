@@ -21,6 +21,13 @@ public class LootTable : MonoBehaviour, IPlacedProp
     /// <summary>El objeto que hay encima (null = nada).</summary>
     public GameObject Item { get; private set; }
 
+    // Debajo caben un jugador tumbado y los monstruos lo saben (2026-12-22).
+    void Start()
+    {
+        if (!Application.isPlaying || GetComponent<HidingSpot>() != null) return;
+        HidingSpot.Add(gameObject, "mesa", new Bounds(new Vector3(0f, 0.4f, 0f), new Vector3(1.4f, 0.8f, 0.8f)), 0.7f, new Vector3(1.4f, topHeight, 0.8f));
+    }
+
     public void OnPlaced(int seed)
     {
         if (Item != null) { if (Application.isPlaying) Destroy(Item); else DestroyImmediate(Item); }

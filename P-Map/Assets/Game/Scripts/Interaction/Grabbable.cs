@@ -10,6 +10,8 @@ using UnityEngine;
 public class Grabbable : MonoBehaviour
 {
     public bool canGrab = true;
+    [Tooltip("Masa con la que lo mueve la mano al sujetarlo (0 = la del Rigidbody). El objeto del encargo pesa mucho para el mundo, pero se sigue a la mano sin quedarse atrás: lo lento es el jugador (FirstPersonController.carrySpeedMultiplier).")]
+    public float handlingMass;
 
     [Header("Golpes")]
     [Tooltip("Velocidad de choque (m/s) a partir de la que hace daño.")]

@@ -65,6 +65,19 @@ public class DungeonMap : MonoBehaviour
     static readonly Vector3Int[] Dirs =
         { new Vector3Int(0, 0, 1), new Vector3Int(1, 0, 0), new Vector3Int(0, 0, -1), new Vector3Int(-1, 0, 0) };
 
+    /// <summary>Huecos que no se dibujan (en mundo): paredes falsas de las salas secretas sin descubrir. Los pone DungeonEvents.</summary>
+    public readonly List<Vector3> HiddenDoors = new List<Vector3>();
+    /// <summary>Vuelve a dibujarlo todo (se ha descubierto una pared falsa).</summary>
+    public void Repaint() { foreach (var f in _textures.Keys) _dirty.Add(f); }
+
+    bool IsHidden(Vector3 local)
+    {
+        if (RevealAll || HiddenDoors.Count == 0) return false;
+        var w = Builder.transform.TransformPoint(local);
+        foreach (var h in HiddenDoors) if ((h - w).sqrMagnitude < 0.5f) return true;
+        return false;
+    }
+
     MapBuilder Builder => _b != null ? _b : (_b = GetComponent<MapBuilder>());
 
     void OnEnable()
@@ -221,6 +234,7 @@ public class DungeonMap : MonoBehaviour
             _owner.TryGetValue(ProcGrid.LocalToCell(p - (Vector3)d * ProcGrid.HalfCell + lat * 0.1f), out int ma);
             _owner.TryGetValue(ProcGrid.LocalToCell(p + (Vector3)d * ProcGrid.HalfCell + lat * 0.1f), out int mb);
             if (!IsVisited(ma) && !IsVisited(mb)) continue;
+            if (IsHidden(p)) continue;
             var a0 = p - lat * half - (Vector3)d * 0.5f;
             var a1 = p + lat * half + (Vector3)d * 0.5f;
             Fill(a0.x, a0.z, a1.x, a1.z, int.MinValue, false);

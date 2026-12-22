@@ -6,7 +6,7 @@ using UnityEngine.AI;
 /// <summary>
 /// Mecanismos de la mazmorra (2026-12-16, petición: "mecánicas de la dungeon y lo que ocurre en ella"). Va en el
 /// MapBuilder; al generarse el mapa (orden 62: tras jaulas, puertas, fuentes y objetos) pone, de forma determinista:
-/// - <see cref="trapCount"/> placas de presión (<see cref="PressurePlate"/>), casi siempre en el camino entre dos puertas
+/// - (desde el 2026-12-22, ninguna: "los pinchos a medio pasillo por la cara" no gustan) <see cref="trapCount"/> placas de presión (<see cref="PressurePlate"/>), casi siempre en el camino entre dos puertas
 ///   de una sala o pasillo, con su trampa: pinchos (<see cref="SpikeTrap"/>), dardos (<see cref="DartTrap"/>) o chorro de
 ///   fuego (<see cref="FireJet"/>) desde la pared. Un 25 % se disparan al levantar el pie;
 /// - en las jaulas colgadas: botín dentro (<see cref="CageLoot"/>) y, a veces, una placa justo debajo o una palanca en la
@@ -22,7 +22,9 @@ public class DungeonMechanics : MonoBehaviour, IGeneratedOrder
     public int GeneratedOrder => 62;
 
     [Header("Trampas")]
-    [Min(0)] public int trapCount = 7;
+    [Tooltip("Placas sueltas por salas y pasillos. 0 desde el 2026-12-22 (petición: sin sentido, obligan a ir pendiente del suelo). " +
+             "Las trampas están en las salas trampa (DungeonEvents) y bajo las jaulas colgadas.")]
+    [Min(0)] public int trapCount = 0;
     [Range(0, 100)] public int spikePercent = 40;
     [Range(0, 100)] public int dartPercent = 30;
     [Range(0, 100)] public int releasePercent = 25;
@@ -226,7 +228,8 @@ public class DungeonMechanics : MonoBehaviour, IGeneratedOrder
         return n;
     }
 
-    bool AddWood(MapBuilder b, GameObject go, BurnableWood.Kind kind, Transform visual)
+    /// <summary>Que arda como la madera (también para los muebles que se ponen después). False si está junto a un fuego del mapa.</summary>
+    public bool AddWood(MapBuilder b, GameObject go, BurnableWood.Kind kind, Transform visual)
     {
         if (go.GetComponent<BurnableWood>() != null) return false;
         var rs = visual.GetComponentsInChildren<Renderer>();

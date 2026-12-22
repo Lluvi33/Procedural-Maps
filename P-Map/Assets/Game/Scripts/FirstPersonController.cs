@@ -10,10 +10,16 @@ using UnityEngine.InputSystem;
 public class FirstPersonController : MonoBehaviour, IPushable
 {
     public Transform cameraPivot;
-    public float walkSpeed = 4f;
-    public float runSpeed = 7f;
+    public float walkSpeed = 3.2f;   // 4 hasta el 2026-12-22 (petición: "haz más lento el jugador")
+    public float runSpeed = 5.4f;    // antes 7
     [Tooltip("Lo pone el inventario (peso, Ligereza, Pesadez). 1 = normal.")]
     public float speedMultiplier = 1f;
+    [Tooltip("Lo pone el objeto del encargo mientras lo llevas en brazos (2026-12-22). 1 = normal. Se multiplica con speedMultiplier.")]
+    public float carrySpeedMultiplier = 1f;
+    [Tooltip("Llevando el objeto del encargo no se puede correr ni saltar.")]
+    public bool carryBlocksRun;
+    [Tooltip("Lo pone el entorno (agua de una sala que se inunda, 2026-12-22). 1 = normal.")]
+    public float envSpeedMultiplier = 1f;
     [Tooltip("Controles invertidos (maldición Confusión).")]
     public bool invertMovement;
 
@@ -21,13 +27,13 @@ public class FirstPersonController : MonoBehaviour, IPushable
     [Min(1f)] public float maxStamina = 100f;
     [Tooltip("Gasto por segundo corriendo (100 / 20 = 5 s de carrera seguida).")]
     public float runCost = 20f;
-    public float jumpCost = 12f;
+    public float jumpCost = 15f;
     [Tooltip("Recuperación por segundo sin correr.")]
-    public float staminaRegen = 18f;
+    public float staminaRegen = 7f;   // 18 hasta el 2026-12-22 ("si corres infinito no tiene gracia"): se rellenaba en 5 s
     [Tooltip("Segundos sin correr antes de empezar a recuperar.")]
-    public float regenDelay = 0.8f;
+    public float regenDelay = 1.5f;
     [Tooltip("Al vaciarla no se puede correr hasta tener esto.")]
-    public float recoverTo = 30f;
+    public float recoverTo = 35f;
     [Tooltip("Lo pone el inventario (bendición Vigor: ×0,6 por objeto).")]
     public float staminaCostMultiplier = 1f;
     [Tooltip("Lo pone el inventario (Vigor: ×1,25 por objeto).")]
@@ -39,6 +45,7 @@ public class FirstPersonController : MonoBehaviour, IPushable
     /// <summary>Se ha vaciado y aún no ha recuperado 'recoverTo': no puede correr.</summary>
     public bool Exhausted { get; private set; }
     public bool IsRunning { get; private set; }
+    bool _mustRelease;   // tras agotarse hay que soltar Shift: si no, arrancaba solo en cuanto recuperaba
 
     /// <summary>Gasta stamina (correr, saltar; público para los tests). Devuelve si había.</summary>
     public bool SpendStamina(float amount)
@@ -72,9 +79,21 @@ public class FirstPersonController : MonoBehaviour, IPushable
     [Tooltip("Alto del jugador agachado (m). De pie, el del CharacterController (1,8). 2026-12-16, petición: \"que el personaje se agache con Ctrl\".")]
     public float crouchHeight = 1.1f;
     [Tooltip("Velocidad agachado (m/s). No se corre ni se salta.")]
-    public float crouchSpeed = 2f;
+    public float crouchSpeed = 1.6f;
     [Tooltip("Lo que tarda en agacharse o levantarse (s).")]
     public float crouchTime = 0.18f;
+
+    [Header("Tumbarse (C, o agachado contra un hueco bajo; 2026-12-22)")]
+    [Tooltip("Alto y radio tumbado: cabe debajo de una mesa o una cama.")]
+    public float proneHeight = 0.5f;
+    public float proneRadius = 0.24f;
+    public float proneSpeed = 0.9f;
+    public float proneTime = 0.3f;
+    float _prone, _standRadius, _standStep, _squeezeUntil;
+    bool _wantProne;
+    Vector3 _wish;
+    /// <summary>Tumbado (o debajo de algo donde no cabe agachado).</summary>
+    public bool IsProne { get; private set; }
 
     CharacterController _cc;
     Health _health;
@@ -118,6 +137,8 @@ public class FirstPersonController : MonoBehaviour, IPushable
         if (cameraPivot != null) _pivotHeight = cameraPivot.localPosition;
         _standHeight = _cc.height;
         _standCenter = _cc.center;
+        _standRadius = _cc.radius;
+        _standStep = _cc.stepOffset;
         ApplyFov();
     }
 
@@ -130,17 +151,23 @@ public class FirstPersonController : MonoBehaviour, IPushable
     /// Agacharse o levantarse ('want'), poco a poco: encoge el CharacterController por arriba (los pies no se mueven) y
     /// baja la cámara lo mismo. Si no hay sitio encima, sigue agachado aunque se suelte el Ctrl. Público para los tests.
     /// </summary>
-    public void UpdateCrouch(bool want, float dt)
+    public void UpdateCrouch(bool want, float dt, bool prone = false)
     {
         if (_cc == null) _cc = GetComponent<CharacterController>();
         if (_cc == null) return;
-        if (_standHeight <= 0f) { _standHeight = _cc.height; _standCenter = _cc.center; }
+        if (_standHeight <= 0f || _standRadius <= 0f) { _standHeight = _cc.height; _standCenter = _cc.center; _standRadius = _cc.radius; _standStep = _cc.stepOffset; }
+        float low = Mathf.Max(crouchHeight, _standRadius * 2f + 0.05f);
+        if (!prone && _prone > 0f && !CanRise(low)) prone = true;        // sigue debajo de la mesa
+        IsProne = prone;
+        if (prone) want = true;
         if (!want && _crouch > 0f && !CanStand()) want = true;   // techo bajo: sigue agachado
         IsCrouching = want;
         _crouch = Mathf.MoveTowards(_crouch, want ? 1f : 0f, dt / Mathf.Max(0.01f, crouchTime));
-        float low = Mathf.Max(crouchHeight, _cc.radius * 2f + 0.05f);
-        float h = Mathf.Lerp(_standHeight, low, _crouch);
+        _prone = Mathf.MoveTowards(_prone, prone ? 1f : 0f, dt / Mathf.Max(0.01f, proneTime));
+        float h = Mathf.Lerp(Mathf.Lerp(_standHeight, low, _crouch), proneHeight, _prone);
         if (Mathf.Abs(h - _cc.height) < 1e-4f) return;
+        _cc.stepOffset = Mathf.Lerp(_standStep, Mathf.Min(_standStep, 0.15f), _prone);
+        _cc.radius = Mathf.Lerp(_standRadius, proneRadius, _prone);
         _cc.height = h;
         _cc.center = _standCenter - Vector3.up * ((_standHeight - h) / 2f);
     }
@@ -148,15 +175,24 @@ public class FirstPersonController : MonoBehaviour, IPushable
     static readonly Collider[] StandHits = new Collider[16];
 
     /// <summary>¿Cabe de pie? Mira el hueco entre la cabeza de ahora y la de pie (sin contarse a sí mismo ni lo que lleva agarrado).</summary>
-    public bool CanStand()
+    public bool CanStand() => CanRise(_standHeight > 0f ? _standHeight : 1.8f);
+
+    bool CanRise(float height)
     {
         if (_cc == null) _cc = GetComponent<CharacterController>();
         if (_cc == null) return true;
-        float r = _cc.radius * 0.95f;
-        var topNow = transform.TransformPoint(_cc.center + Vector3.up * (_cc.height / 2f - _cc.radius));
-        var topStand = transform.TransformPoint(_standCenter + Vector3.up * (_standHeight / 2f - _cc.radius + 0.02f));
-        if ((topStand - topNow).sqrMagnitude < 1e-6f) return true;
-        int n = Physics.OverlapCapsuleNonAlloc(topNow, topStand, r, StandHits, ~0, QueryTriggerInteraction.Ignore);
+        float full = _standRadius > 0f ? _standRadius : _cc.radius, r = full * 0.95f;
+        float feet = _cc.center.y - _cc.height / 2f;
+        float top = feet + height - full + 0.02f, now = _cc.center.y + _cc.height / 2f - _cc.radius;
+        if (top - now < 1e-3f) return true;
+        now = Mathf.Min(top, Mathf.Max(now, feet + r + 0.12f));   // sin tocar el suelo (tumbado, la cabeza está casi en él)
+        return Free(new Vector3(_cc.center.x, now, _cc.center.z), new Vector3(_cc.center.x, top, _cc.center.z), r);
+    }
+
+    /// <summary>¿Está libre esa cápsula (local)?</summary>
+    bool Free(Vector3 a, Vector3 b, float r)
+    {
+        int n = Physics.OverlapCapsuleNonAlloc(transform.TransformPoint(a), transform.TransformPoint(b), r, StandHits, ~0, QueryTriggerInteraction.Ignore);
         for (int i = 0; i < n; i++)
         {
             var c = StandHits[i];
@@ -166,6 +202,16 @@ public class FirstPersonController : MonoBehaviour, IPushable
             return false;
         }
         return true;
+    }
+
+    /// <summary>Agachado y andando hacia un hueco en el que solo cabe tumbado (debajo de una mesa): se tumba solo.</summary>
+    bool LowGapAhead()
+    {
+        if (!IsCrouching || _wish.sqrMagnitude < 0.01f) return false;
+        var ahead = transform.InverseTransformVector(_wish.normalized * 0.5f);
+        float feet = _cc.center.y - _cc.height / 2f;
+        return Free(ahead + Vector3.up * (feet + 0.34f), ahead + Vector3.up * (feet + 0.44f), proneRadius)
+               && !Free(ahead + Vector3.up * (feet + 0.5f), ahead + Vector3.up * (feet + crouchHeight - _standRadius), _standRadius * 0.95f);
     }
 
     Camera _cam;
@@ -186,8 +232,31 @@ public class FirstPersonController : MonoBehaviour, IPushable
     /// <summary>Temblor de cámara (0-1), p. ej. por una explosión cercana.</summary>
     public void Shake(float amount) => _shake = Mathf.Max(_shake, Mathf.Clamp01(amount));
 
+    [Header("Caídas (2026-12-22; documento: \"knock-up: te pueden tirar al suelo rebotando\")")]
+    [Tooltip("Un empujón de al menos esto (m/s) te tira al suelo: explosiones cercanas, la carga del Brutus, el Boomer.")]
+    public float knockDownAt = 9f;
+    public float knockDownTime = 1.3f;
+    float _downUntil, _downSpin;
+    /// <summary>Tirado en el suelo: no anda, no golpea ni agarra; se levanta solo.</summary>
+    public bool IsDown => !IsDead && Time.time < _downUntil;
+    /// <summary>¿Puede actuar? (ni muerto ni tirado).</summary>
+    public bool CanAct => !IsDead && !IsDown;
+    public event System.Action<FirstPersonController> KnockedDown;
+
+    public void KnockDown(float seconds)
+    {
+        if (IsDead) return;
+        bool was = IsDown;
+        _downUntil = Mathf.Max(_downUntil, Time.time + seconds);
+        if (was) return;
+        _downSpin = 1f;
+        Shake(0.6f);
+        KnockedDown?.Invoke(this);
+    }
+
     public void Push(Vector3 impulse)
     {
+        if (impulse.magnitude >= knockDownAt) KnockDown(knockDownTime);
         // Masa del jugador ~ 1: el impulso es cambio de velocidad.
         _push += new Vector3(impulse.x, 0f, impulse.z);
         if (impulse.y > 0f) _verticalSpeed = Mathf.Max(_verticalSpeed, 0f) + impulse.y;
@@ -203,8 +272,12 @@ public class FirstPersonController : MonoBehaviour, IPushable
         if (kb.escapeKey.wasPressedThisFrame) SetCursorLocked(false);
         else if (mouse.leftButton.wasPressedThisFrame && Cursor.lockState != CursorLockMode.Locked) SetCursorLocked(true);
 
-        bool dead = IsDead;
-        UpdateCrouch(!dead && (kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed), Time.deltaTime);
+        bool dead = IsDead || IsDown;   // tirado en el suelo: como muerto, pero se levanta
+        bool ctrl = kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed;
+        if (kb.cKey.wasPressedThisFrame && !ctrl) _wantProne = !_wantProne;
+        if (dead || kb.spaceKey.wasPressedThisFrame || kb.leftShiftKey.wasPressedThisFrame) _wantProne = false;
+        if (LowGapAhead()) _squeezeUntil = Time.time + 0.5f;
+        UpdateCrouch(!dead && ctrl, Time.deltaTime, !dead && (_wantProne || Time.time < _squeezeUntil));
         if (InputLocked)
         {
             Vector2 look = mouse.delta.ReadValue() * mouseSensitivity;
@@ -213,13 +286,14 @@ public class FirstPersonController : MonoBehaviour, IPushable
         }
 
         // Muerto: la cámara cae al suelo y se ladea (hasta que haya fantasmas).
-        _deadBlend = Mathf.MoveTowards(_deadBlend, dead ? 1f : 0f, Time.deltaTime * 2.5f);
+        _deadBlend = Mathf.MoveTowards(_deadBlend, dead ? 1f : 0f, Time.deltaTime * (IsDown ? 5f : 2.5f));
+        _downSpin = Mathf.MoveTowards(_downSpin, 0f, Time.deltaTime * 1.4f);
         if (cameraPivot != null)
         {
             _shake = Mathf.MoveTowards(_shake, 0f, Time.deltaTime * 1.8f);
             float sx = (Mathf.PerlinNoise(Time.time * 25f, 0f) - 0.5f) * 6f * _shake * _shake;
             float sy = (Mathf.PerlinNoise(0f, Time.time * 25f) - 0.5f) * 6f * _shake * _shake;
-            cameraPivot.localRotation = Quaternion.Euler(_pitch + sx, sy, 35f * _deadBlend);
+            cameraPivot.localRotation = Quaternion.Euler(_pitch + sx + 40f * _downSpin * Mathf.Sin(_downSpin * 9f), sy, 35f * _deadBlend + 70f * _downSpin * _downSpin);
             var standing = _pivotHeight + Vector3.down * CrouchDrop;   // agachado, la cámara baja lo mismo que la cabeza
             cameraPivot.localPosition = Vector3.Lerp(standing, new Vector3(_pivotHeight.x, 0.3f, _pivotHeight.z), _deadBlend);
         }
@@ -234,17 +308,20 @@ public class FirstPersonController : MonoBehaviour, IPushable
             if (invertMovement) input = -input;
         }
         // Correr gasta stamina; sin ella (o agotado) se anda.
-        IsRunning = !dead && !IsCrouching && kb.leftShiftKey.isPressed && input.sqrMagnitude > 0.01f && !Exhausted && Stamina > 0f;
+        if (Exhausted) _mustRelease = true;
+        else if (!kb.leftShiftKey.isPressed) _mustRelease = false;
+        IsRunning = !_mustRelease && !dead && !IsCrouching && !carryBlocksRun && kb.leftShiftKey.isPressed && input.sqrMagnitude > 0.01f && !Exhausted && Stamina > 0f;
         if (IsRunning) SpendStamina(runCost * Time.deltaTime);
         else RegenStamina(Time.deltaTime);
-        float speed = (IsCrouching ? crouchSpeed : IsRunning ? runSpeed : walkSpeed) * speedMultiplier;
+        _wish = transform.right * input.x + transform.forward * input.y;
+        float speed = (IsProne ? proneSpeed : IsCrouching ? crouchSpeed : IsRunning ? runSpeed : walkSpeed) * speedMultiplier * carrySpeedMultiplier * envSpeedMultiplier;
         Vector3 move = (transform.right * input.x + transform.forward * input.y) * speed;
 
         bool grounded = _cc.isGrounded;
         if (grounded)
         {
             if (_verticalSpeed < 0f) _verticalSpeed = -2f;
-            if (!dead && !IsCrouching && kb.spaceKey.wasPressedThisFrame && Stamina >= jumpCost * staminaCostMultiplier && !Exhausted)
+            if (!dead && !IsCrouching && !carryBlocksRun && kb.spaceKey.wasPressedThisFrame && Stamina >= jumpCost * staminaCostMultiplier && !Exhausted)
             {
                 SpendStamina(jumpCost);
                 _verticalSpeed = Mathf.Sqrt(jumpHeight * -2f * gravity);

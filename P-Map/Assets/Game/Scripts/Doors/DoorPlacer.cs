@@ -79,17 +79,7 @@ public class DoorPlacer : MonoBehaviour, IGeneratedOrder
             var pos = con.transform.position;
             var rot = con.transform.rotation;
             if (roll < guilT && roll >= swingT && guillotinePrefab != null && !ModuleAbove(b, con.transform))
-            {
-                // Medir antes de crearla: su reja taparía los rayos.
-                DoorFitting.WallAbove(con.transform, out float wallZ);
-                float ceiling = DoorFitting.CeilingAbove(con.transform);
-                var g = Instantiate(guillotinePrefab, pos, rot, parent);
-                g.SetPlaneOffset(wallZ);
-                g.FitHousing(ceiling);
-                g.name = $"Guillotine_{i:000}";
-                g.Id = i;
-                Guillotines.Add(g);
-            }
+                CreateGuillotine(con.transform, parent, i);
             else if (roll < guilT && swingDoorPrefab != null)
             {
                 bool wall = DoorFitting.WallAbove(con.transform, out _);
@@ -102,6 +92,42 @@ public class DoorPlacer : MonoBehaviour, IGeneratedOrder
             }
         }
         Physics.SyncTransforms();
+    }
+
+    void CreateGuillotine(Transform con, Transform parent, int i)
+    {
+        // Medir antes de crearla: su reja taparía los rayos.
+        DoorFitting.WallAbove(con, out float wallZ);
+        float ceiling = DoorFitting.CeilingAbove(con);
+        var g = Instantiate(guillotinePrefab, con.position, con.rotation, parent);
+        g.SetPlaneOffset(wallZ);
+        g.FitHousing(ceiling);
+        g.name = $"Guillotine_{i:000}";
+        g.Id = i;
+        Guillotines.Add(g);
+    }
+
+    /// <summary>
+    /// Pone una guillotina (subida) en la conexión 'i' si está libre: para quien las necesita en un sitio concreto (el Screamer,
+    /// 2026-12-22), sin subir la probabilidad de todo el mapa. Respeta la sala inicial y los pisos de encima.
+    /// </summary>
+    public bool TryAddGuillotine(MapBuilder b, int i)
+    {
+        if (!CanAddGuillotine(b, i)) return false;
+        var l = b.CurrentLayout.links[i];
+        CreateGuillotine(b.Instances[l.moduleA].GetConnectors()[l.connA].transform, b.Instances[l.moduleA].transform, i);
+        return true;
+    }
+
+    /// <summary>¿Cabe una guillotina en la conexión 'i'? (libre, no de la sala inicial y sin módulo encima).</summary>
+    public bool CanAddGuillotine(MapBuilder b, int i)
+    {
+        var l = b.CurrentLayout.links[i];
+        var con = b.Instances[l.moduleA].GetConnectors()[l.connA];
+        if (guillotinePrefab == null || con.type != ConnectorType.Normal || l.moduleA == 0 || l.moduleB == 0) return false;
+        foreach (var d in SwingDoors) if (d != null && d.Id == i) return false;
+        foreach (var g in Guillotines) if (g != null && g.Id == i) return false;
+        return !ModuleAbove(b, con.transform);
     }
 
     /// <summary>¿Hay un módulo en el piso de arriba a un lado u otro de la puerta?</summary>

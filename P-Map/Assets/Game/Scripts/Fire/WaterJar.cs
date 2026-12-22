@@ -48,6 +48,7 @@ public class WaterJar : MonoBehaviour
         int n = Water.Douse(pos + Vector3.up * 0.3f, splashRadius, gameObject);
         PlaytestLog.Write("AGUA", $"Cántaro roto: apaga {n} cosa(s) en {splashRadius} m.");
         Noise.Emit(pos, 0.8f, NoiseKind.Impact, gameObject);
+        foreach (var c in GetComponentsInChildren<Collider>()) c.enabled = false;   // que el charco busque el suelo, no el propio cántaro
         WaterPuddle.Spawn(pos, puddleRadius, puddleSeconds, puddleMaterial, transform.parent);
         Destroy(gameObject);
     }

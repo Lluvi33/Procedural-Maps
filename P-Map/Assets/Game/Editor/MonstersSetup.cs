@@ -80,12 +80,12 @@ public static class MonstersSetup
         ai.visionRange = 0f;        // ciego
         ai.hearingIsSight = true;   // te persigue mientras te oiga
         ai.touchRange = 1.3f;       // si te choca, te nota
-        ai.hearingRadius = 22f;
+        ai.hearingRadius = 16f;   // 22 hasta el playtest 4: cruzaba medio mapa hacia tus pasos
         ai.investigateSpeed = 3.8f;
         ai.chaseSpeed = 5f;
         ai.loseSightTime = 2.5f;
-        ai.attackDamage = 30f;
-        g.GetComponent<Health>().max = 140f;
+        ai.attackDamage = 20f;   // 30 hasta el playtest 4
+        g.GetComponent<Health>().max = 100f;   // 140 hasta el playtest 4 (7 espadazos)
     }
 
     /// <summary>Variante del golem: otro color de cuerpo y de ojos (negro = sin ojos) y sus ajustes.</summary>

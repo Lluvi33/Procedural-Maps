@@ -26,7 +26,7 @@ public class MonsterSpawner : MonoBehaviour, IGeneratedOrder
     public List<MonsterAI> extraPrefabs = new List<MonsterAI>();
     [Tooltip("Si es > 0: en cada mapa salen solo estos monstruos, de tipos distintos elegidos al azar entre todos (prefab, " +
              "secondPrefab y extraPrefabs). 2026-12-16: \"solo 2 monstruos al azar de los que hay\". 0 = todos (count + secondCount + uno de cada extra).")]
-    [Min(0)] public int randomTotal = 2;
+    [Min(0)] public int randomTotal = 1;   // 2 hasta el 2026-12-22: ahora DungeonEvents pone además el guardián y 2 especiales
     [Tooltip("Módulos (salas y pasillos) que hay que cruzar como mínimo desde la sala inicial hasta su sala.")]
     [Min(0)] public int minHopsFromStart = 3;
     [Tooltip("Distancia en línea recta mínima a la sala inicial (m). 2026-12-16, playtest: con 3 módulos salía a 21 m, oía los " +
@@ -93,6 +93,7 @@ public class MonsterSpawner : MonoBehaviour, IGeneratedOrder
             var kind = kinds[i];
             if (kind == null) continue;
             int m = rooms[rng.Range(rooms.Count)];
+            if (rooms.Count > 1) rooms.Remove(m);   // cada uno en una sala (playtest 4: dos en la misma llegaban juntos)
             var shape = b.Shapes[layout.modules[m].def];
             var root = b.Instances[m].transform;
             var center = root.TransformPoint(WallSpots.LocalBounds(shape).center);

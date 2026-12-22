@@ -13,6 +13,8 @@ public class PlayerNoise : MonoBehaviour
     [Tooltip("Velocidad mínima (m/s) para que suenen los pasos.")]
     public float minSpeed = 1f;
     public float stepLoudness = 1f;
+    /// <summary>Lo que suena un paso andando y corriendo (× el oído del monstruo, 15 m: ~6 y ~13 m; antes los dos se oían a 15).</summary>
+    public const float WalkLoudness = 0.4f, RunLoudness = 0.85f;
     public float attackLoudness = 1f;
     [Tooltip("Caer al suelo desde al menos esta velocidad (m/s) hace ruido.")]
     public float landSpeed = 4f;
@@ -68,12 +70,12 @@ public class PlayerNoise : MonoBehaviour
             if (_step <= 0f)
             {
                 _step = stepInterval;
-                Noise.Emit(transform.position, stepLoudness * loudnessMultiplier, NoiseKind.Step, gameObject, transform);
+                Noise.Emit(transform.position, (speed > _fpc.walkSpeed * 1.25f ? RunLoudness : WalkLoudness) * stepLoudness * loudnessMultiplier, NoiseKind.Step, gameObject, transform);
             }
         }
         else if (!grounded) _fall = Mathf.Max(_fall, -v.y);
         if (grounded && !_wasGrounded && _fall >= landSpeed)
-            Noise.Emit(transform.position, stepLoudness * loudnessMultiplier, NoiseKind.Step, gameObject, transform);
+            Noise.Emit(transform.position, Mathf.Lerp(0.5f, 1f, (_fall - landSpeed) / 6f) * stepLoudness * loudnessMultiplier, NoiseKind.Step, gameObject, transform);
         if (grounded) _fall = 0f;
         _wasGrounded = grounded;
     }

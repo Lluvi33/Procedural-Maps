@@ -23,10 +23,11 @@ public static class LootSetup
     public const string GemPath = Dir + "PG_Loot_Gem.prefab";
     public const string PotionPath = Dir + "PG_Loot_Potion.prefab";
     public const string ScrollFirePath = Dir + "PG_Scroll_Firebolt.prefab";
-    public const string ScrollPushPath = Dir + "PG_Scroll_Push.prefab";
     public const string ScrollLightPath = Dir + "PG_Scroll_Light.prefab";
     public const string ScrollRevealPath = Dir + "PG_Scroll_Reveal.prefab";
     public const string ScrollLightningPath = Dir + "PG_Scroll_Lightning.prefab";
+    public const string ScrollFreezePath = Dir + "PG_Scroll_Freeze.prefab";
+    public const string ScrollWaterPath = Dir + "PG_Scroll_Water.prefab";
     /// <summary>2026-12-16 (petición: "items un poco más grandes"): objetos pequeños y pergaminos ×1,35. La espada (0,7 m) y
     /// el báculo (1,3 m) no: ya son grandes y la espada dejaría de caber en los cofres.</summary>
     public const float ItemScale = 1.35f;
@@ -49,8 +50,21 @@ public static class LootSetup
     {
         PlayerSetup.CreateSpells();
         ExpeditionSetup.CreateSpells();
+        // Pergaminos de Agua y Hielo (2026-12-22): aparte, para no rehacer los demás prefabs si solo faltan estos.
+        bool newScrolls = false;
+        foreach (var (path, name, spell, ribbon, color) in new[]
+                 {
+                     (ScrollWaterPath, "PG_Scroll_Water", ExpeditionSetup.WaterPath, "M_ScrollWater", new Color(0.1f, 0.35f, 0.9f)),
+                     (ScrollFreezePath, "PG_Scroll_Freeze", ExpeditionSetup.FreezePath, "M_ScrollFreeze", new Color(0.6f, 0.95f, 1f)),
+                 })
+        {
+            if (!rebuild && AssetDatabase.LoadAssetAtPath<GameObject>(path) != null) continue;
+            Save(Scroll(name, AssetDatabase.LoadAssetAtPath<Spell>(spell), ProjectSetup.Mat("M_Scroll", new Color(0.86f, 0.78f, 0.6f), null), ProjectSetup.Mat(ribbon, color, null)), path);
+            newScrolls = true;
+        }
+        if (newScrolls) Pool();   // los añade a la tabla de botín
         var oldChest = AssetDatabase.LoadAssetAtPath<GameObject>(ChestPath);
-        if (rebuild || oldChest == null || oldChest.GetComponent<Rigidbody>() == null || AssetDatabase.LoadAssetAtPath<GameObject>(ScrollPushPath) == null
+        if (rebuild || oldChest == null || oldChest.GetComponent<Rigidbody>() == null
             || AssetDatabase.LoadAssetAtPath<GameObject>(StaffPath) == null || AssetDatabase.LoadAssetAtPath<GameObject>(SpotPath) == null || ItemsOutdated())
         {
             var wood = ProjectSetup.Mat("M_ChestWood", new Color(0.4f, 0.25f, 0.13f), null);
@@ -62,7 +76,6 @@ public static class LootSetup
             var paper = ProjectSetup.Mat("M_Scroll", new Color(0.86f, 0.78f, 0.6f), null);
             var straw = ProjectSetup.Mat("M_ChestStraw", new Color(0.78f, 0.64f, 0.32f), null);
             var fire = ProjectSetup.Mat("M_ScrollFire", new Color(1f, 0.45f, 0.1f), null);
-            var push = ProjectSetup.Mat("M_ScrollPush", new Color(0.55f, 0.8f, 1f), null);
             var steel = ProjectSetup.Mat("M_SwordSteel", new Color(0.62f, 0.64f, 0.68f), null);
             var grip = ProjectSetup.Mat("M_SwordGrip", new Color(0.25f, 0.15f, 0.08f), null);
             var brass = ProjectSetup.Mat("M_SwordBrass", new Color(0.55f, 0.42f, 0.18f), null);
@@ -122,7 +135,6 @@ public static class LootSetup
             spot.AddComponent<LootSpot>().pool = Pool();
             Save(spot, SpotPath);
             Save(Scroll("PG_Scroll_Firebolt", AssetDatabase.LoadAssetAtPath<Spell>(PlayerSetup.FireboltPath), paper, fire), ScrollFirePath);
-            Save(Scroll("PG_Scroll_Push", AssetDatabase.LoadAssetAtPath<Spell>(PlayerSetup.PushPath), paper, push), ScrollPushPath);
             Save(Scroll("PG_Scroll_Light", AssetDatabase.LoadAssetAtPath<Spell>(ExpeditionSetup.LightPath), paper, lightRib), ScrollLightPath);
             Save(Scroll("PG_Scroll_Reveal", AssetDatabase.LoadAssetAtPath<Spell>(ExpeditionSetup.RevealPath), paper, revealRib), ScrollRevealPath);
             Save(Scroll("PG_Scroll_Lightning", AssetDatabase.LoadAssetAtPath<Spell>(ExpeditionSetup.LightningPath), paper, boltRib), ScrollLightningPath);
@@ -191,14 +203,13 @@ public static class LootSetup
                 new LootPool.Entry { prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PotionPath), weight = 25 },
                 new LootPool.Entry { prefab = AssetDatabase.LoadAssetAtPath<GameObject>(GemPath), weight = 20 },
                 new LootPool.Entry { prefab = AssetDatabase.LoadAssetAtPath<GameObject>(ScrollFirePath), weight = 8 },
-                new LootPool.Entry { prefab = AssetDatabase.LoadAssetAtPath<GameObject>(ScrollPushPath), weight = 7 },
             };
             EditorUtility.SetDirty(pool);
             AssetDatabase.SaveAssets();
         }
         // Los nuevos (2026-12-16), si aún no están: se añaden sin tocar lo demás.
         bool added = false;
-        foreach (var (path, weight) in new[] { (CrownPath, 6), (SwordPath, 6), (StaffPath, 5), (ScrollLightPath, 10), (ScrollRevealPath, 8), (ScrollLightningPath, 10) })
+        foreach (var (path, weight) in new[] { (CrownPath, 6), (SwordPath, 6), (StaffPath, 5), (ScrollLightPath, 10), (ScrollRevealPath, 8), (ScrollLightningPath, 10), (ScrollWaterPath, 10), (ScrollFreezePath, 8) })
         {
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             if (prefab == null || pool.entries.Any(e => e.prefab == prefab)) continue;

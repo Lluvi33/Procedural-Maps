@@ -33,6 +33,8 @@ public class PhysicsGrabber : MonoBehaviour
 
     public Grabbable Held { get; private set; }
     public Grabbable LookingAt { get; private set; }
+    /// <summary>Por qué se soltó lo último (registro: distinguir soltarlo de que se atasque).</summary>
+    public string LastRelease { get; private set; } = "-";
     public Transform Owner => owner != null ? owner : transform.root;
 
     Vector3 _localAnchor;
@@ -51,7 +53,7 @@ public class PhysicsGrabber : MonoBehaviour
         var mouse = Mouse.current;
         var kb = Keyboard.current;
         var player = Owner.GetComponent<FirstPersonController>();
-        bool can = mouse != null && kb != null && FirstPersonController.InputLocked && (player == null || !player.IsDead);
+        bool can = mouse != null && kb != null && FirstPersonController.InputLocked && (player == null || player.CanAct);
 
         LookingAt = null;
         RaycastHit hit = default;
@@ -70,7 +72,7 @@ public class PhysicsGrabber : MonoBehaviour
         }
 
         if (Held == null) return;
-        if (!can || !kb.fKey.isPressed) { Release(); return; }
+        if (!can || !kb.fKey.isPressed) { LastRelease = can ? "suelta la F" : "no puede sujetarlo (muerto, tirado o ratón libre)"; Release(); return; }
         if (mouse.leftButton.wasPressedThisFrame) { Throw(); return; }
         float scroll = mouse.scroll.ReadValue().y;
         if (Mathf.Abs(scroll) > 0.01f) _distance = Mathf.Clamp(_distance + Mathf.Sign(scroll) * 0.15f, minHoldDistance, reach);
@@ -112,6 +114,7 @@ public class PhysicsGrabber : MonoBehaviour
     {
         var g = Held;
         if (g == null) return;
+        LastRelease = "lo lanza";
         Release();
         float k = Mathf.Clamp(comfortableMass / g.Body.mass, 0.15f, 1f);
         g.Body.linearVelocity = transform.forward * throwSpeed * k + Vector3.up * 1f;
@@ -127,8 +130,8 @@ public class PhysicsGrabber : MonoBehaviour
         Vector3 target = transform.position + transform.forward * _distance;
         Vector3 anchor = rb.transform.TransformPoint(_localAnchor);
         Vector3 delta = target - anchor;
-        if (delta.magnitude > breakDistance) { Release(); return; }
-        float k = Mathf.Clamp(comfortableMass / rb.mass, 0.15f, 1f);
+        if (delta.magnitude > breakDistance) { LastRelease = $"SE ATASCA (a {delta.magnitude:0.0} m de la mano)"; Release(); return; }
+        float k = Mathf.Clamp(comfortableMass / (g.handlingMass > 0f ? g.handlingMass : rb.mass), 0.15f, 1f);
         Vector3 wanted = Vector3.ClampMagnitude(delta * followStrength * k, maxFollowSpeed * k);
         rb.linearVelocity = Vector3.Lerp(rb.linearVelocity, wanted, 1f - Mathf.Exp(-20f * Time.fixedDeltaTime));
         // Lo pesado cuelga: algo de gravedad residual.

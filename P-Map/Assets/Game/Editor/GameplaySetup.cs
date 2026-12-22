@@ -133,12 +133,11 @@ public static class GameplaySetup
             if (e.prefab == null) continue;
             var path = AssetDatabase.GetAssetPath(e.prefab);
             if (path == LootSetup.ScrollFirePath && e.weight == 8) { e.weight = 14; changed = true; }
-            if (path == LootSetup.ScrollPushPath && e.weight == 7) { e.weight = 12; changed = true; }
         }
         if (!changed) return;
         EditorUtility.SetDirty(pool);
         AssetDatabase.SaveAssets();
-        Debug.Log("[Setup] Pergaminos más frecuentes en el botín (bola de fuego 14, empujón 12).");
+        Debug.Log("[Setup] Pergaminos más frecuentes en el botín (bola de fuego 14).");
     }
 
     // ------------------------------------------------------------------ golem

@@ -33,6 +33,8 @@ public class BodyPusher : MonoBehaviour
             return;
         }
         if (rb == null) return;
+        // Metido en un escondite o arrastrándose no mueve el mueble que le tapa.
+        if ((_fpc != null && _fpc.IsProne) || HidingSpot.At(transform.position + Vector3.up * 0.3f) != null) return;
         if (hit.moveDirection.y < -0.5f) return;   // está encima
         var g = rb.GetComponent<Grabbable>();
         if (g != null && g.IsHeld) return;

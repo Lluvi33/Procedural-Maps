@@ -12,7 +12,7 @@ public class SpikeTrap : MonoBehaviour, IMechanism
     public Vector2 area = new Vector2(1.8f, 1.8f);
     public float warning = 0.35f;
     public float height = 0.6f;
-    public float damage = 35f;
+    public float damage = 25f;   // 35 hasta el playtest 4
     public float stayUp = 1.2f;
     public float retract = 0.5f;
 

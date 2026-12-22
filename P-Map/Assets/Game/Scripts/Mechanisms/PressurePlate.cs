@@ -109,7 +109,7 @@ public class PressurePlate : MonoBehaviour
             UnityEngine.Object key;
             GameObject who;
             var mon = c.GetComponentInParent<MonsterAI>();
-            if (mon != null) { key = mon; who = mon.gameObject; w = mon.Current == MonsterAI.State.Dead ? 0f : MonsterWeight; }
+            if (mon != null) { key = mon; who = mon.gameObject; w = mon.Hunting ? MonsterWeight : 0f; }   // merodeando las esquiva
             else if (c is CharacterController) { key = c; who = c.gameObject; w = PlayerWeight; }
             else
             {

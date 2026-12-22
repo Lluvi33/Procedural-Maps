@@ -8,6 +8,9 @@ public class WaterZone : MonoBehaviour
 {
     public Bounds zone;   // en mundo
     float _tick;
+    public static readonly System.Collections.Generic.List<WaterZone> All = new System.Collections.Generic.List<WaterZone>();
+    void OnEnable() => All.Add(this);
+    void OnDisable() => All.Remove(this);
 
     public static WaterZone AddTo(WaterFountain f)
     {

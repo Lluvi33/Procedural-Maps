@@ -62,6 +62,8 @@ public class MapDebugHud : MonoBehaviour
         if (_playerHealth != null) { _playerHealth.Damaged -= OnDamaged; _playerHealth.Died -= OnDied; }
     }
 
+    float _safeUntil = -1f;
+
     /// <summary>Levanta al jugador donde está, apagado y con la vida llena (pruebas).</summary>
     public void RevivePlayer()
     {
@@ -85,7 +87,13 @@ public class MapDebugHud : MonoBehaviour
         if (kb.f6Key.wasPressedThisFrame) _builder.Generate(_builder.seed);
         if (kb.f1Key.wasPressedThisFrame) show = !show;
         if (kb.f7Key.wasPressedThisFrame) GoToFragileFloor();
-        if (_playerHealth != null && _playerHealth.IsDead && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame)) RevivePlayer();
+        if (_playerHealth != null && _playerHealth.IsDead && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame))
+        {
+            RevivePlayer();
+            _playerHealth.invulnerable = true;   // unos segundos para apartarse de lo que te ha matado
+            _safeUntil = Time.time + 3f;
+        }
+        if (_safeUntil > 0f && Time.time >= _safeUntil) { _safeUntil = -1f; if (_playerHealth != null) _playerHealth.invulnerable = false; }
     }
 
     void OnGUI()
@@ -117,7 +125,7 @@ public class MapDebugHud : MonoBehaviour
         if (_playerHealth != null)
             info += _playerHealth.IsDead ? "  ·  MUERTO (Intro para levantarte)" : $"  ·  vida {Mathf.CeilToInt(_playerHealth.Current)}/{Mathf.CeilToInt(_playerHealth.max)}";
         Shadowed(new Rect(10, 10, 1200, 22), info);
-        Shadowed(new Rect(10, 30, 1200, 22), "Tab ver el mapa · F2 descubrirlo todo · F5 mapa nuevo · F6 repetir semilla · F7 ir a un suelo que se hunde · F8 pergaminos · F9 golem · F10 Cinder · F11 Sentinel · F1 ocultar · Esc soltar ratón");
+        Shadowed(new Rect(10, 30, 1200, 22), "Tab ver el mapa · F2 descubrirlo todo · F3 viento · F4 marcar momento · F5 mapa nuevo · F6 repetir semilla · F7 ir a un suelo que se hunde · F8 pergaminos · F9 golem · F10 Cinder · F11 Sentinel... · F12 Brutus, Dozer, Boomer · C tumbarse · V sentidos de los monstruos · F1 ocultar · Esc soltar ratón");
         Shadowed(new Rect(10, 50, 1200, 22), "Clic izq. espada · E hechizo (rueda / 1-9 elegir)   |   Antorcha: clic der. alzar (contra una pared: marcar) · Q lanzar · G soltar · R guardar   |   F usar / abrir · mantén F agarrar (+ clic izq. lanzar)");
     }
 

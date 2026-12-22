@@ -39,6 +39,8 @@ public class TorchLighting : MonoBehaviour
     public float rangeBonus;
     [Tooltip("Multiplica la luz ambiente.")]
     public float ambientMultiplier = 1f;
+    [Tooltip("Lo pone el entorno (2026-12-22: en una sala con gas la antorcha brilla algo más, aviso sutil). 1 = normal.")]
+    public float intensityMultiplier = 1f;
 
     TorchItem _applied;
     TorchFlame _flame;
@@ -73,8 +75,8 @@ public class TorchLighting : MonoBehaviour
         }
         if (_light != null)
         {
-            if (_flame != null) _flame.baseIntensity = torchIntensity;   // TorchFlame hace el parpadeo sobre esto
-            else _light.intensity = torchIntensity;
+            if (_flame != null) _flame.baseIntensity = torchIntensity * intensityMultiplier;   // TorchFlame hace el parpadeo sobre esto
+            else _light.intensity = torchIntensity * intensityMultiplier;
             _light.range = Mathf.Max(1f, torchRange + rangeBonus);
             _light.color = torchColor;
             if (_light.shadows == LightShadows.None) _light.shadows = LightShadows.Soft;

@@ -168,19 +168,19 @@ public static class InventorySetup
             for (int i = 0; i < 50; i++) fpc.SpendStamina(fpc.runCost * 0.1f);
             return fpc.Stamina;
         }
-        yield return 1f;
+        yield return 2f;   // > regenDelay
         float without = Run5();
         bool exhausted = fpc.Exhausted;
-        yield return 1f;
+        yield return 2f;
         fpc.RegenStamina(1000f);
         var vigor = Make(LootSetup.GemPath, ItemEffect.Vigor);
         yield return 0.1f;
         vigor.Interact(who);
-        yield return 1f;
+        yield return 2f;
         float with = Run5();
         if (without > 0.5f || !exhausted || with < 35f) Fail($"stamina: tras 5 s corriendo queda {without:0} (agotado {exhausted}); con Vigor {with:0}");
         else _log.Add($"stamina: 5 s corriendo la vacían (agotado); con Vigor queda {with:0}");
-        yield return 1f;
+        yield return 2f;
         fpc.RegenStamina(1000f);
 
         // Llena: lo que no cabe no se coge.

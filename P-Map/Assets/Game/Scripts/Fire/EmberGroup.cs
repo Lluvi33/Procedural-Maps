@@ -17,7 +17,8 @@ public class EmberGroup : MonoBehaviour
 
     public readonly List<Ember> Embers = new List<Ember>();
     Light _light;
-    float _dmgAcc;
+    float _dmgAcc, _age;
+    UnityEngine.AI.NavMeshObstacle _obstacle;
 
     public int LitCount { get { int n = 0; foreach (var e in Embers) if (e != null && e.Lit) n++; return n; } }
 
@@ -76,7 +77,37 @@ public class EmberGroup : MonoBehaviour
 
     void Update()
     {
-        if (Application.isPlaying) Tick(Time.deltaTime);
+        if (!Application.isPlaying) return;
+        Tick(Time.deltaTime);
+        AvoidArea();
+    }
+
+    /// <summary>
+    /// Mientras arden (y ya quietas), los monstruos rodean las brasas en vez de cruzarlas (2026-12-22, playtest 3). También
+    /// persiguiéndote: volcar un brasero les corta el paso unos segundos.
+    /// </summary>
+    void AvoidArea()
+    {
+        _age += Time.deltaTime;
+        if (_obstacle == null)
+        {
+            if (_age < 1f || LitCount == 0) return;
+            var c = Vector3.zero;
+            int n = 0;
+            foreach (var e in Embers) if (e != null && e.Lit) { c += e.transform.position; n++; }
+            c /= n;
+            float r = 0.4f;
+            foreach (var e in Embers) if (e != null && e.Lit) r = Mathf.Max(r, Mathf.Min(1.2f, Vector3.Distance(e.transform.position, c)));
+            var go = new GameObject("AvoidEmbers");
+            go.transform.SetParent(transform, false);
+            go.transform.position = c;
+            _obstacle = go.AddComponent<UnityEngine.AI.NavMeshObstacle>();
+            _obstacle.shape = UnityEngine.AI.NavMeshObstacleShape.Capsule;
+            _obstacle.radius = r;
+            _obstacle.height = 1f;
+            _obstacle.carving = true;
+        }
+        else if (_obstacle.enabled && LitCount == 0) _obstacle.enabled = false;
     }
 
     /// <summary>Luz, daño y limpieza (público para los tests).</summary>

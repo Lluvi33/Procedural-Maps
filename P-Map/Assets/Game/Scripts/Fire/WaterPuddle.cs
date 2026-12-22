@@ -5,11 +5,16 @@ public class WaterPuddle : MonoBehaviour
 {
     float _radius, _end, _duration, _tick;
     Vector3 _scale;
+    public static readonly System.Collections.Generic.List<WaterPuddle> All = new System.Collections.Generic.List<WaterPuddle>();
+    /// <summary>Radio ahora mismo (encoge al secarse).</summary>
+    public float Radius => transform.localScale.x * 0.5f;
+    void OnEnable() => All.Add(this);
+    void OnDisable() => All.Remove(this);
 
     public static WaterPuddle Spawn(Vector3 at, float radius, float seconds, Material mat, Transform parent)
     {
         // Al suelo que haya debajo.
-        if (Physics.Raycast(at + Vector3.up * 0.5f, Vector3.down, out var hit, 2f, ~0, QueryTriggerInteraction.Ignore)) at = hit.point;
+        if (Physics.Raycast(at + Vector3.up * 0.5f, Vector3.down, out var hit, 6f, ~0, QueryTriggerInteraction.Ignore)) at = hit.point;
         var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
         go.name = "WaterPuddle";
         Destroy(go.GetComponent<Collider>());

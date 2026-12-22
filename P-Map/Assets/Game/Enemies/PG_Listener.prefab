@@ -70,11 +70,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 4346751881496636614, guid: addc880a5d8f2fa4bb56be3e11d4d9e7, type: 3}
       propertyPath: attackDamage
-      value: 30
+      value: 20
       objectReference: {fileID: 0}
     - target: {fileID: 4346751881496636614, guid: addc880a5d8f2fa4bb56be3e11d4d9e7, type: 3}
       propertyPath: hearingRadius
-      value: 22
+      value: 16
       objectReference: {fileID: 0}
     - target: {fileID: 4346751881496636614, guid: addc880a5d8f2fa4bb56be3e11d4d9e7, type: 3}
       propertyPath: loseSightTime
@@ -90,7 +90,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 4988488890366323931, guid: addc880a5d8f2fa4bb56be3e11d4d9e7, type: 3}
       propertyPath: max
-      value: 140
+      value: 100
       objectReference: {fileID: 0}
     - target: {fileID: 5113409203171104336, guid: addc880a5d8f2fa4bb56be3e11d4d9e7, type: 3}
       propertyPath: m_Name

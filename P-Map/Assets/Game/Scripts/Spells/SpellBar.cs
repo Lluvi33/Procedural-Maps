@@ -159,7 +159,7 @@ public class SpellBar : MonoBehaviour
         Tick(Time.deltaTime);
         var mouse = Mouse.current;
         var kb = Keyboard.current;
-        bool alive = _health == null || !_health.IsDead;
+        bool alive = _health == null || (!_health.IsDead && !(_health.TryGetComponent<FirstPersonController>(out var fpc) && fpc.IsDown));
         if (!alive || mouse == null || kb == null || !FirstPersonController.InputLocked) return;
         bool grabbing = _grabber != null && _grabber.Held != null;
         if (!grabbing)

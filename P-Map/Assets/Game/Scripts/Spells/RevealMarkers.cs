@@ -38,8 +38,8 @@ public class RevealMarkers : MonoBehaviour
             if (m != null && m.Current != MonsterAI.State.Dead)
                 Mark(cam, m.transform.position + Vector3.up * 2.6f, new Color(1f, 0.15f, 0.1f, a), m.name.Replace("PG_", "").Split('_')[0], 14f);
         var exp = Expedition.Instance;
-        if (exp != null && exp.Chalice != null)
-            Mark(cam, exp.Chalice.transform.position + Vector3.up * 0.8f, new Color(1f, 0.8f, 0.2f, a), "Cáliz", 16f);
+        if (exp != null && exp.Objective != null)
+            Mark(cam, exp.Objective.transform.position + Vector3.up * 1.2f, new Color(1f, 0.8f, 0.2f, a), exp.Objective.displayName, 16f);
         foreach (var t in _loot)
             if (t != null && t.gameObject.activeInHierarchy)
                 Mark(cam, t.position + Vector3.up * 0.4f, new Color(1f, 1f, 0.4f, a * 0.8f), null, 8f);

@@ -29,8 +29,9 @@ public class Firebolt : MonoBehaviour
         light.transform.SetParent(go.transform, false);
         light.type = LightType.Point;
         light.color = spell.color;
-        light.range = 4f;
-        light.intensity = 2f;
+        light.range = 12f;
+        light.intensity = 6f;
+        light.shadows = LightShadows.Soft;
         var f = go.AddComponent<Firebolt>();
         f.spell = spell;
         f.owner = caster.owner;

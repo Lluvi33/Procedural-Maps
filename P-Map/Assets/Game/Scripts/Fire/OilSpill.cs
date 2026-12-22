@@ -152,6 +152,18 @@ public class OilSpill : MonoBehaviour, IPlacedProp
     public bool IsFlowing => _revealed < _order.Count;
     public int BurningCount => _burning.Count;
     public bool AnyBurning => _burning.Count > 0;
+    /// <summary>Más o menos el centro de lo que arde (mira unas cuantas celdas).</summary>
+    public Vector3 BurningCenter
+    {
+        get
+        {
+            if (_burning.Count == 0) return transform.position;
+            int step = Mathf.Max(1, _burning.Count / 24), n = 0;
+            var c = Vector3.zero;
+            for (int i = 0; i < _burning.Count; i += step) { c += CellPos(_burning[i]); n++; }
+            return c / n + Vector3.up * 0.3f;
+        }
+    }
     /// <summary>Dónde cayó.</summary>
     public Vector3 Origin => _order.Count > 0 ? CellPos(_order[0]) : transform.position;
 
@@ -1192,8 +1204,8 @@ public class OilSpill : MonoBehaviour, IPlacedProp
         var l = lg.AddComponent<Light>();
         l.type = LightType.Point;
         l.color = new Color(1f, 0.55f, 0.2f);
-        l.range = 3.5f;
-        l.intensity = 2.2f;
+        l.range = 5.5f;   // sin sombras: más lejos atravesaría paredes; la sala entera la ilumina RoomGlow
+        l.intensity = 3f;
         l.shadows = LightShadows.None;
         return l;
     }
@@ -1263,7 +1275,7 @@ public class OilSpill : MonoBehaviour, IPlacedProp
             var li = _lights[l];
             if (li == null || _lightCount[l] == 0) continue;
             li.transform.position = _lightSum[l] / _lightCount[l] + Vector3.up * 0.6f;
-            li.intensity = 2.2f * Mathf.Clamp01(_lightCount[l] / 60f + 0.25f) * (0.75f + 0.5f * Mathf.PerlinNoise(t * 7f, l * 0.3f));
+            li.intensity = 3f * Mathf.Clamp01(_lightCount[l] / 60f + 0.25f) * (0.75f + 0.5f * Mathf.PerlinNoise(t * 7f, l * 0.3f));
         }
     }
 

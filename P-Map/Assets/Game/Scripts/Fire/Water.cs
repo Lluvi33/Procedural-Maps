@@ -27,7 +27,7 @@ public static class Water
         {
             if (i >= Flammable.All.Count) continue;
             var f = Flammable.All[i];
-            if (f == null || FireSystem.Gap(center, 0f, f.FirePosition, f.catchRadius) > radius) continue;   // distancia a su fuego (con su disco)
+            if (f == null || f.GapTo(center, 0f) > radius) continue;   // distancia a su fuego (con su disco)
             f.Wet(WetTime(f));
             if (!f.IsBurning) continue;
             f.SetBurning(false);
@@ -51,8 +51,12 @@ public static class Water
             var fire = col.GetComponentInParent<OnFire>();
             if (fire != null) { fire.Extinguish(); n++; }
         }
+        if (n > 0) Doused?.Invoke(center, n);
         return n;
     }
+
+    /// <summary>Ha apagado algo (centro, cuántas cosas). Para el sonido.</summary>
+    public static event System.Action<Vector3, int> Doused;
 
     /// <summary>Agua hasta la altura 'waterY' dentro de 'area': apaga todo lo que arde por debajo (llamarla varias veces por segundo).</summary>
     public static int Flood(Bounds area, float waterY, GameObject source = null)
@@ -83,6 +87,7 @@ public static class Water
         }
         for (int i = Firebolt.All.Count - 1; i >= 0; i--)
             if (Firebolt.All[i] != null && Under(Firebolt.All[i].transform.position)) { Object.Destroy(Firebolt.All[i].gameObject); n++; }
+        if (n > 0) Doused?.Invoke(new Vector3(area.center.x, waterY, area.center.z), n);
         return n;
     }
 }

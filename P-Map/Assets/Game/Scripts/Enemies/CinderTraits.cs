@@ -19,8 +19,8 @@ public class CinderTraits : MonoBehaviour
     [Tooltip("Segundos en llamas para quien golpea.")]
     public float burnOnHit = 3f;
     public Color glowColor = new Color(1f, 0.45f, 0.12f);
-    public float glowIntensity = 2.2f;
-    public float glowRange = 5f;
+    public float glowIntensity = 3.5f;
+    public float glowRange = 10f;
     [Header("Agua")]
     [Tooltip("Segundos apagado al mojarse (ni prende cosas ni está en llamas).")]
     public float dousedTime = 8f;

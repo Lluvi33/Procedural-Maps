@@ -8,8 +8,8 @@ using UnityEngine;
 public class LightSpell : Spell
 {
     public float duration = 30f;
-    public float intensity = 3f;
-    public float range = 7f;
+    public float intensity = 5f;
+    public float range = 16f;
     public Color lightColor = new Color(0.75f, 0.85f, 1f);
     public Material orbMaterial;
 

@@ -216,32 +216,33 @@ public class DungeonMechanics : MonoBehaviour, IGeneratedOrder
 
     // ------------------------------------------------------------------ madera
 
+    /// <summary>Todo lo que hay en el mapa se comporta según de qué está hecho (<see cref="Matter"/>).</summary>
     int Wood(MapBuilder b)
     {
+        Matter.Charred = charred;
+        Matter.MapTime = Time.time;
         int n = 0;
         foreach (var door in b.MapRoot.GetComponentsInChildren<SwingDoor>())
-            if (door.hinge != null && AddWood(b, door.gameObject, BurnableWood.Kind.Door, door.hinge)) n++;
-        foreach (var chest in b.MapRoot.GetComponentsInChildren<LootChest>())
-            if (AddWood(b, chest.gameObject, BurnableWood.Kind.Chest, chest.transform)) n++;
-        foreach (var table in b.MapRoot.GetComponentsInChildren<LootTable>())
-            if (AddWood(b, table.gameObject, BurnableWood.Kind.Table, table.transform)) n++;
+            if (door.hinge != null && AddWood(door.gameObject, door.hinge)) n++;
+        foreach (var rb in b.MapRoot.GetComponentsInChildren<Rigidbody>())
+            if (rb.GetComponentInParent<SwingDoor>() == null && AddWood(rb.gameObject)) n++;
         return n;
     }
 
-    /// <summary>Que arda como la madera (también para los muebles que se ponen después). False si está junto a un fuego del mapa.</summary>
-    public bool AddWood(MapBuilder b, GameObject go, BurnableWood.Kind kind, Transform visual)
+    /// <summary>
+    /// Que arda y se rompa si es de algo que arde (también para los muebles que se ponen después). Lo que ya tiene su propio
+    /// fuego (antorchas, barriles, braseros, cuerdas) o es un monstruo se queda como está.
+    /// </summary>
+    public bool AddWood(GameObject go, Transform visual = null)
     {
-        if (go.GetComponent<BurnableWood>() != null) return false;
-        var rs = visual.GetComponentsInChildren<Renderer>();
-        if (rs.Length == 0) return false;
-        var wb = rs[0].bounds;
-        foreach (var r in rs) wb.Encapsulate(r.bounds);
-        // Junto a un fuego del mapa (brasero, antorcha) no: ardería nada más empezar.
-        foreach (var f in Flammable.All)
-            if (f != null && WallSpots.IsMapFire(f, b.MapRoot) && FireSystem.Gap(wb.center, Mathf.Max(wb.extents.x, wb.extents.z), f.FirePosition, 0f) < 1.5f) return false;
-        var local = new Bounds(visual.InverseTransformPoint(wb.center), wb.size);
-        BurnableWood.Add(go, kind, visual, local, charred);
-        return true;
+        if (go == null || go.GetComponent<MonsterAI>() != null) return false;
+        if (go.GetComponent<QuestItem>() != null) return false;   // el objetivo no se puede perder: única excepción
+        if (go.GetComponent<BurnableWood>() == null && go.GetComponentInChildren<Flammable>(true) != null) return false;
+        Matter.Charred = charred;
+        var kind = go.GetComponent<SwingDoor>() != null ? BurnableWood.Kind.Door
+                 : go.GetComponent<LootChest>() != null ? BurnableWood.Kind.Chest
+                 : go.GetComponent<LootItem>() != null || go.GetComponent<SpellPickup>() != null ? BurnableWood.Kind.Item : BurnableWood.Kind.Table;
+        return Matter.Apply(go, kind, visual);
     }
 
     // ------------------------------------------------------------------ mimics

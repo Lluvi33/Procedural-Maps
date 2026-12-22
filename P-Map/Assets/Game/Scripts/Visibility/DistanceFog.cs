@@ -28,7 +28,7 @@ public class DistanceFog : MonoBehaviour
     [Tooltip("Fog Start Distance (m): hasta aquí, sin niebla.")]
     [Min(0f)] public float fogStartDistance = 10f;
     [Tooltip("Fog End Distance (m): desde aquí, niebla opaca.")]
-    [Min(0.1f)] public float fogEndDistance = 18f;
+    [Min(0.1f)] public float fogEndDistance = 31f;   // 2026-12-22: 18 → 31, para que un fuego lejano se vea
     [Tooltip("Fog Color: negro o negro ligeramente cálido.")]
     public Color fogColor = new Color(0.014f, 0.010f, 0.007f);
     [Tooltip("Niebla también en transparentes y partículas (niebla de Unity con los mismos valores).")]

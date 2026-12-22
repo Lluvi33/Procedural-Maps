@@ -102,10 +102,14 @@ public class OilJar : MonoBehaviour
     /// <summary>El último derrame que ha vertido (para tests).</summary>
     public OilSpill Poured => _pour;
 
+    /// <summary>Se ha roto una vasija (para el sonido).</summary>
+    public static event System.Action<OilJar, Vector3> AnyBroken;
+
     public void Break(bool burning)
     {
         if (Broken) return;
         Broken = true;
+        AnyBroken?.Invoke(this, transform.position);
         if (Oil < 0f) Oil = spillLength;
         GetComponent<Grabbable>()?.ForceRelease();
         foreach (var c in GetComponentsInChildren<Collider>()) c.enabled = false;

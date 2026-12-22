@@ -6,8 +6,8 @@ using UnityEngine;
 /// Va en la mano (el objeto con <see cref="HandTorch"/>). Ajusta la luz de la antorcha que lleva (en la mano o guardada)
 /// y, al soltarla, le devuelve sus valores (una antorcha tirada vuelve a ser una antorcha normal).
 ///
-/// Alcance (URP: 1/d² con caída suave hasta 'torchRange'). Con intensidad 4 y alcance 7 m:
-///   0-3 m fuerte · 3-5 m se distinguen detalles · 5-7 m se apaga hasta 0.
+/// 2026-12-22 (el usuario: "la luz de las antorchas es casi inútil, deberían iluminar hasta mucho más lejos"): 4/7 → 6/18, y
+/// el tope junto a superficies ya no la apaga: con 2, el suelo a 1,2 m la bajaba siempre y una pared a 0,5 m la dejaba al 12 %.
 /// La distancia de visión NO depende de esto: la marca la niebla (<see cref="DistanceFog"/>).
 /// Solo actúa en Play.
 /// </summary>
@@ -19,18 +19,22 @@ public class TorchLighting : MonoBehaviour
 
     [Header("Antorcha del jugador (Point Light)")]
     [Tooltip("Torch Intensity: intensidad de la luz (antes del parpadeo).")]
-    [Min(0f)] public float torchIntensity = 4f;
-    [Tooltip("Torch Range (m): donde la luz llega a 0. Radio útil ≈ 6 m con 7.")]
-    [Min(0.5f)] public float torchRange = 7f;
+    [Min(0f)] public float torchIntensity = 6f;
+    [Tooltip("Torch Range (m): donde la luz llega a 0. Además, la sala entera se ilumina: RoomGlow.")]
+    [Min(0.5f)] public float torchRange = 18f;
     [Tooltip("Torch Color: cálido / anaranjado.")]
     public Color torchColor = new Color(1f, 0.58f, 0.28f);
     [Tooltip("Torch Shadow Strength: 1 = sombras negras, 0 = sin sombra (la luz atravesaría paredes: no bajar mucho).")]
     [Range(0f, 1f)] public float torchShadowStrength = 1f;
 
+    [Tooltip("Luz máxima sobre lo más cercano (TorchFlame.maxSurfaceLight) y lo más que puede bajar por estar pegada a algo.")]
+    public float surfaceLight = 5f;
+    [Range(0f, 1f)] public float minDim = 0.35f;
+
     [Header("Oscuridad ambiental")]
     [Tooltip("Ambient Lighting: luz donde no llega ningún fuego (energía lineal). 0,06 ≈ 6-8 % de una pared a 2 m de la antorcha. " +
              "Se escribe en TorchOnlyLighting.baseLight. 0 = negro total.")]
-    [Range(0f, 0.3f)] public float ambientLighting = 0.03f;   // 2026-12-16 tarde: 0,03 (con 0,06 y paredes blancas se veía casi todo)
+    [Range(0f, 0.3f)] public float ambientLighting = 0.018f;   // 2026-12-22: algo más oscuro (antes 0,03): los fuegos iluminan mucho más
     [Tooltip("Si se desmarca, no toca la luz ambiente (la deja a TorchOnlyLighting).")]
     public bool controlAmbient = true;
 
@@ -45,7 +49,7 @@ public class TorchLighting : MonoBehaviour
     TorchItem _applied;
     TorchFlame _flame;
     Light _light;
-    float _oldIntensity, _oldRange, _oldStrength;
+    float _oldIntensity, _oldRange, _oldStrength, _oldSurface, _oldMinDim;
     Color _oldColor;
     LightShadows _oldShadows;
     float _appliedAmbient = -1f;
@@ -75,7 +79,12 @@ public class TorchLighting : MonoBehaviour
         }
         if (_light != null)
         {
-            if (_flame != null) _flame.baseIntensity = torchIntensity * intensityMultiplier;   // TorchFlame hace el parpadeo sobre esto
+            if (_flame != null)
+            {
+                _flame.baseIntensity = torchIntensity * intensityMultiplier;   // TorchFlame hace el parpadeo sobre esto
+                _flame.maxSurfaceLight = surfaceLight;
+                _flame.minDim = minDim;
+            }
             else _light.intensity = torchIntensity * intensityMultiplier;
             _light.range = Mathf.Max(1f, torchRange + rangeBonus);
             _light.color = torchColor;
@@ -95,6 +104,8 @@ public class TorchLighting : MonoBehaviour
         _light = _flame != null && _flame.flameLight != null ? _flame.flameLight : t.GetComponentInChildren<Light>(true);
         if (_light == null) return;
         _oldIntensity = _flame != null ? _flame.baseIntensity : _light.intensity;
+        _oldSurface = _flame != null ? _flame.maxSurfaceLight : 0f;
+        _oldMinDim = _flame != null ? _flame.minDim : 0f;
         _oldRange = _light.range;
         _oldColor = _light.color;
         _oldStrength = _light.shadowStrength;
@@ -106,7 +117,7 @@ public class TorchLighting : MonoBehaviour
     {
         if (_light != null)
         {
-            if (_flame != null) _flame.baseIntensity = _oldIntensity;
+            if (_flame != null) { _flame.baseIntensity = _oldIntensity; _flame.maxSurfaceLight = _oldSurface; _flame.minDim = _oldMinDim; }
             else _light.intensity = _oldIntensity;
             _light.range = _oldRange;
             _light.color = _oldColor;

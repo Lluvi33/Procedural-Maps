@@ -6,6 +6,8 @@ using UnityEngine;
 /// golem en acero). Va con <see cref="MonsterAI"/>: si algún jugador la tiene en pantalla, sin pared en medio y a menos de
 /// <see cref="observeRange"/> m (más allá la niebla la tapa), se congela en el sitio (ni piensa, ni anda, ni golpea; la
 /// animación se para). Si nadie la mira, va muy deprisa. Mirarla a oscuras también cuenta: es solo "tenerla en la vista".
+/// Playtest 7 (2026-12-23): quien está escondido no la para (se quedó 75 s plantada delante de la cama) y pegarle parada no sale
+/// gratis: la armadura solo deja pasar <see cref="armor"/> del golpe y la saca de su quietud <see cref="looseTime"/> s.
 /// </summary>
 [RequireComponent(typeof(MonsterAI))]
 public class SentinelTraits : MonoBehaviour
@@ -14,6 +16,11 @@ public class SentinelTraits : MonoBehaviour
     public float observeRange = 18f;
     [Tooltip("Margen de la pantalla (0-0,5): en el borde de la vista no cuenta.")]
     public float screenMargin = 0.04f;
+    [Tooltip("Parada, lo que le entra de un espadazo o un golpe (el fuego, el rayo y las explosiones, enteros).")]
+    [Range(0f, 1f)] public float armor = 0.3f;
+    [Tooltip("Al pegarle parada se mueve estos segundos aunque la miren; luego aguanta 'looseEvery' s sin volver a soltarse.")]
+    public float looseTime = 1.8f, looseEvery = 6f;
+    float _looseUntil = -1f, _nextLoose;
 
     MonsterAI _ai;
     MonsterRig _rig;
@@ -37,6 +44,22 @@ public class SentinelTraits : MonoBehaviour
         if (fog != null) observeRange = fog.fogEndDistance;
     }
 
+    void Start() { if (_ai.Health != null) _ai.Health.modifyIncoming = Armor; }
+
+    DamageInfo Armor(DamageInfo d)
+    {
+        if (!_observed || (d.type != DamageType.Slash && d.type != DamageType.Impact)) return d;
+        d.amount *= armor;
+        if (Time.time >= _nextLoose)
+        {
+            _looseUntil = Time.time + looseTime;
+            _nextLoose = _looseUntil + looseEvery;
+            _check = 0f;
+            PlaytestLog.Write("MONSTRUO", $"{name.Replace("PG_", "")}: le pegan estando quieto y se suelta {looseTime:0.0} s.");
+        }
+        return d;
+    }
+
     void Update()
     {
         if (!Application.isPlaying || _ai.Current == MonsterAI.State.Dead) { if (_ai.Frozen) SetFrozen(false); return; }
@@ -44,7 +67,7 @@ public class SentinelTraits : MonoBehaviour
         if (_check <= 0f)
         {
             _check = 0.05f;
-            bool o = IsObserved();
+            bool o = Time.time >= _looseUntil && IsObserved();
             if (o != _observed) SetFrozen(o);
         }
         if (_observed) _frozenTime += Time.deltaTime;
@@ -75,6 +98,8 @@ public class SentinelTraits : MonoBehaviour
         foreach (var cam in _cams)
         {
             if (cam == null) continue;
+            var hidden = PlayerVisibility.Of(cam.transform.root);
+            if (hidden != null && hidden.State == PlayerVisibility.Stance.Hidden) continue;   // desde un escondite no la para
             // Pecho y cabeza: basta con ver uno.
             foreach (float h in new[] { 1.2f, 2.1f })
             {

@@ -31,6 +31,19 @@ public class FreezeSpell : Spell
         return d.magnitude <= range && Vector3.Angle(dir, d) <= halfAngle;
     }
 
+    /// <summary>¿Pilla al monstruo? Basta con una parte del cuerpo; pegado a ti y delante, siempre (playtest 7: a 1 m se quedaba fuera del cono).</summary>
+    bool Catches(Vector3 from, Vector3 dir, MonsterAI m, Component owner)
+    {
+        var to = RoomArea.Flat(m.transform.position - from);
+        bool close = to.magnitude < 2.4f && Mathf.Abs(m.transform.position.y - from.y) < 3f && Vector3.Dot(to.normalized, RoomArea.Flat(dir).normalized) > 0.3f;
+        for (int i = 0; i < 4; i++)
+        {
+            var p = m.transform.position + Vector3.up * (m.eyeHeight * (0.2f + 0.27f * i));
+            if ((close || InCone(from, dir, p)) && FireSystem.Clear(from, p, owner, m)) return true;
+        }
+        return false;
+    }
+
     public override bool Cast(SpellCaster caster)
     {
         var from = caster.eye.position;
@@ -42,8 +55,7 @@ public class FreezeSpell : Spell
             if (i >= MonsterAI.All.Count) continue;
             var m = MonsterAI.All[i];
             if (m == null || m.Current == MonsterAI.State.Dead) continue;
-            var p = m.transform.position + Vector3.up * Mathf.Min(1f, m.eyeHeight * 0.6f);
-            if (!InCone(from, dir, p) || !FireSystem.Clear(from, p, caster.owner, m)) continue;
+            if (!Catches(from, dir, m, caster.owner)) continue;
             var cinder = m.GetComponent<CinderTraits>();
             if (cinder != null) cinder.Douse(src);
             m.Freeze(cinder != null ? freezeTime * 0.3f : freezeTime, iceMaterial);

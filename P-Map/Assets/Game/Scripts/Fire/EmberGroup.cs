@@ -40,7 +40,7 @@ public class EmberGroup : MonoBehaviour
         var l = lg.AddComponent<Light>();
         l.type = LightType.Point;
         l.color = new Color(1f, 0.5f, 0.18f);
-        l.range = 3.5f;
+        l.range = 8f;
         l.shadows = LightShadows.Soft;   // como las antorchas: que no ilumine a través de las paredes
         l.shadowNearPlane = 0.1f;
         g._light = l;
@@ -135,7 +135,7 @@ public class EmberGroup : MonoBehaviour
         _light.enabled = n > 0;
         if (n == 0) return;
         _light.transform.position = c / n + Vector3.up * 0.5f;
-        _light.intensity = Mathf.Min(3f, 0.6f + 0.2f * n) * (0.85f + 0.3f * Mathf.PerlinNoise(Time.time * 6f, 0.5f));
+        _light.intensity = Mathf.Min(4.5f, 1f + 0.3f * n) * (0.85f + 0.3f * Mathf.PerlinNoise(Time.time * 6f, 0.5f));
     }
 
     static readonly Collider[] Overlap = new Collider[32];

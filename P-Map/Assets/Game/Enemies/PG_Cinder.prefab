@@ -122,5 +122,5 @@ MonoBehaviour:
   bodyRadius: 0.9
   burnOnHit: 3
   glowColor: {r: 1, g: 0.45, b: 0.12, a: 1}
-  glowIntensity: 2.2
-  glowRange: 5
+  glowIntensity: 3.5
+  glowRange: 10

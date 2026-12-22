@@ -940,7 +940,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::DistanceFog
   fogShader: {fileID: 4800000, guid: 6bc49f2d393c5064bbfdb065a442a13c, type: 3}
   fogStartDistance: 10
-  fogEndDistance: 18
+  fogEndDistance: 31
   fogColor: {r: 0.014, g: 0.01, b: 0.007, a: 1}
   fogTransparents: 1
   distanceSoftening: 0.6
@@ -1794,9 +1794,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 16acaace6c508de41b4842f682d4961b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Inventory
-  capacity: 12
-  comfortableWeight: 6
-  slowPerKg: 0.025
+  capacity: 40
+  comfortableWeight: 15
+  slowPerKg: 0.02
   maxSlow: 0.35
 --- !u!1 &1961014227
 GameObject:
@@ -1890,11 +1890,11 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::TorchLighting
   hand: {fileID: 0}
-  torchIntensity: 4
-  torchRange: 7
+  torchIntensity: 6
+  torchRange: 18
   torchColor: {r: 1, g: 0.58, b: 0.28, a: 1}
   torchShadowStrength: 1
-  ambientLighting: 0.03
+  ambientLighting: 0.018
   controlAmbient: 1
   rangeBonus: 0
   ambientMultiplier: 1

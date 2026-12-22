@@ -94,7 +94,12 @@ public class PlayerVisibility : MonoBehaviour
         {
             if (l == null || !l.isActiveAndEnabled || l.intensity < 0.3f || l.range < 2f || l.transform.IsChildOf(transform)) continue;
             var d = l.transform.position - p;
-            float dist = d.magnitude, e = 1f - dist / l.range;
+            float dist = d.magnitude;
+            if (dist >= l.range) continue;
+            // La luz que le llega de verdad, como la pinta Unity (intensidad / distancia², a 0 en el alcance), en escala
+            // logarítmica como el ojo: 0,05 = a oscuras, 0,2 = penumbra, 1,2 = iluminado.
+            float fade = 1f - Mathf.Pow(dist / l.range, 4f);
+            float e = (Mathf.Log(Mathf.Max(1e-4f, l.intensity * fade * fade / Mathf.Max(0.05f, dist * dist)), 2f) + 4.5f) / 6.8f;
             if (e <= best) continue;
             // Hasta 0,6 m antes de la luz: su propio brasero o farol no cuenta como obstáculo.
             if (dist > 0.6f && !FireSystem.Clear(p, p + d / dist * (dist - 0.6f), this)) continue;
@@ -133,9 +138,9 @@ public class PlayerVisibility : MonoBehaviour
         if (State == Stance.Standing && seen < 0.02f && !hunted) return;
         if (_style == null) _style = new GUIStyle(GUI.skin.label) { fontSize = 14, alignment = TextAnchor.MiddleCenter };
         string text = State == Stance.Hidden ? $"Escondido ({Spot.label})" : State == Stance.Prone ? "Tumbado" : State == Stance.Crouching ? "Agachado" : "";
-        if (Glowing && State != Stance.Standing) text += " · tu luz te delata (R guarda la antorcha)";
+        if (Glowing && State != Stance.Standing) text += State == Stance.Hidden ? " · tu antorcha te delata y acabará prendiéndolo (R la guarda)" : " · tu luz te delata (R guarda la antorcha)";
         else if (Light < 0.3f && State != Stance.Standing) text += " · a oscuras";
-        float w = 160f, x = (Screen.width - w) * 0.5f, y = Screen.height - 112f;
+        float w = 160f, x = (Screen.width - w) * 0.5f, y = Screen.height - 146f;   // por encima del nombre del pergamino (SpellBar)
         GUI.Label(new Rect(0f, y - 24f, Screen.width, 22f), text, _style);
         if (hunted) seen = 1f;
         if (seen < 0.02f) return;

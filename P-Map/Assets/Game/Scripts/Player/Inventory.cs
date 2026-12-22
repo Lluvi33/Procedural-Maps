@@ -5,8 +5,8 @@ using UnityEngine.InputSystem;
 
 /// <summary>
 /// Bolsa del jugador (2026-12-16, de la guía, sección 4; andamio de pruebas: el inventario de verdad es de Jordi).
-/// - Capacidad en huecos (<see cref="capacity"/> 12): cada objeto ocupa según su tamaño (lo más largo de su caja: &lt; 0,3 m = 1,
-///   &lt; 0,6 = 2, &lt; 1 = 3, más = 4). Si no cabe, no se coge.
+/// - Capacidad en huecos (<see cref="capacity"/> 40; 12 hasta el 2026-12-22: "casi no puedes llevar items, lotear se acaba en 30
+///   segundos"): cada objeto ocupa según su tamaño (lo más largo de su caja: &lt; 0,45 m = 1, &lt; 0,8 = 2, &lt; 1,1 = 3, más = 4).
 /// - Peso: por encima de <see cref="comfortableWeight"/> kg vas más lento (hasta −35 %).
 /// - Lo bendito y lo maldito (<see cref="ItemEffects"/>) actúa mientras está en la bolsa y se acumula (con topes).
 /// - I abre la bolsa, ↑/↓ eligen, X suelta lo elegido delante de ti (lo maldito de Avaricia no se suelta).
@@ -18,11 +18,11 @@ public class Inventory : MonoBehaviour
 {
     public static Inventory Local { get; private set; }
 
-    [Min(1)] public int capacity = 12;
+    [Min(1)] public int capacity = 40;
     [Tooltip("Hasta este peso (kg) no frena.")]
-    public float comfortableWeight = 6f;
-    [Tooltip("Lo que frena cada kg de más (0,025 = 2,5 %).")]
-    public float slowPerKg = 0.025f;
+    public float comfortableWeight = 15f;
+    [Tooltip("Lo que frena cada kg de más (0,02 = 2 %).")]
+    public float slowPerKg = 0.02f;
     [Range(0f, 0.8f)] public float maxSlow = 0.35f;
 
     public class Entry
@@ -105,7 +105,7 @@ public class Inventory : MonoBehaviour
         var c = it.GetComponent<BoxCollider>();
         float len = 0.25f;
         if (c != null) { var s = it.transform.lossyScale; len = Mathf.Max(c.size.x * Mathf.Abs(s.x), c.size.y * Mathf.Abs(s.y), c.size.z * Mathf.Abs(s.z)); }
-        return len < 0.3f ? 1 : len < 0.6f ? 2 : len < 1f ? 3 : 4;
+        return len < 0.45f ? 1 : len < 0.8f ? 2 : len < 1.1f ? 3 : 4;
     }
 
     public bool Fits(LootItem it) => Used + SizeOf(it) <= capacity;
@@ -284,7 +284,9 @@ public class Inventory : MonoBehaviour
         Shadow(new Rect(14f, y, 600f, 20f), $"Bolsa {Used}/{capacity} · {Weight:0.0} kg · {Value} oro{slow}   <color=#aaaaaa>[I]</color>");
         if (_msg != null && Time.time < _msgUntil) Shadow(new Rect(14f, y - 22f, 900f, 20f), _msg);
         if (!IsOpen) return;
-        float h = 26f + Mathf.Max(1, _items.Count) * 20f + 24f;
+        const int rows = 16;   // las que se ven; la lista sigue a lo elegido
+        int shown = Mathf.Min(rows, _items.Count), first = Mathf.Clamp(Selected - rows / 2, 0, Mathf.Max(0, _items.Count - rows));
+        float h = 26f + Mathf.Max(1, shown) * 20f + 24f;
         var r = new Rect(14f, y - 30f - h, 520f, h);
         var old = GUI.color;
         GUI.color = new Color(0f, 0f, 0f, 0.75f);
@@ -292,14 +294,15 @@ public class Inventory : MonoBehaviour
         GUI.color = old;
         Shadow(new Rect(r.x + 8f, r.y + 4f, 500f, 20f), "<b>Bolsa</b>   ↑/↓ elegir · X soltar · I cerrar");
         if (_items.Count == 0) Shadow(new Rect(r.x + 8f, r.y + 26f, 500f, 20f), "<color=#888888>(vacía)</color>");
-        for (int i = 0; i < _items.Count; i++)
+        if (_items.Count > rows) Shadow(new Rect(r.x + 8f, r.yMax - 22f, 500f, 20f), $"<color=#888888>{first + 1}-{first + shown} de {_items.Count}</color>");
+        for (int i = first; i < first + shown; i++)
         {
             var e = _items[i];
             string fx = e.effect == ItemEffect.None ? "" :
                 ItemEffects.IsBlessing(e.effect) ? $"  <color=#ffd35a>bendito: {ItemEffects.Name(e.effect)} ({ItemEffects.Describe(e.effect)})</color>"
                                                   : $"  <color=#c07bff>maldito: {ItemEffects.Name(e.effect)} ({ItemEffects.Describe(e.effect)})</color>";
             string sel = i == _sel ? "▶ " : "   ";
-            Shadow(new Rect(r.x + 8f, r.y + 26f + i * 20f, 510f, 20f), $"{sel}{e.name}  <color=#aaaaaa>{e.size} huecos · {e.mass:0.0} kg · {e.value} oro</color>{fx}");
+            Shadow(new Rect(r.x + 8f, r.y + 26f + (i - first) * 20f, 510f, 20f), $"{sel}{e.name}  <color=#aaaaaa>{e.size} {(e.size == 1 ? "hueco" : "huecos")} · {e.mass:0.0} kg · {e.value} oro</color>{fx}");
         }
     }
 

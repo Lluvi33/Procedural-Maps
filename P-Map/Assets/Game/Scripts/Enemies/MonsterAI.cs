@@ -157,7 +157,8 @@ public class MonsterAI : MonoBehaviour, IPushable
     float _lastDoorTime, _nextFlee, _calmUntil;
     /// <summary>Lo que ha empujado hace poco: su ruido al caer no le hace ir a investigar (2026-12-16, playtest: el Cinder
     /// investigaba en bucle los golpes de lo que él mismo tiraba).</summary>
-    readonly List<(Rigidbody rb, float t)> _pushed = new List<(Rigidbody, float)>();
+    /// De todos (2026-12-23, playtest 7: tres monstruos pasaron minutos juntos investigando los golpes que daban ellos mismos).
+    static readonly List<(Rigidbody rb, float t)> _pushed = new List<(Rigidbody, float)>();
     /// <summary>Sitios donde le ha hecho daño una trampa (2026-12-16, playtest 2: el golem y el Sentinel iban una y otra vez a
     /// "investigar" el clic de una placa, la pisaban y los pinchos los mataron a los 37 y 43 s). Durante
     /// <see cref="DangerMemory"/> s no va a investigar ruidos cerca de ellos (aprende).</summary>
@@ -174,15 +175,23 @@ public class MonsterAI : MonoBehaviour, IPushable
         return false;
     }
 
-    void MarkPushed(Rigidbody rb)
+    static void MarkPushed(Rigidbody rb)
     {
         if (rb == null) return;
         for (int i = _pushed.Count - 1; i >= 0; i--)
-            if (_pushed[i].rb == rb || Time.time - _pushed[i].t > 6f) _pushed.RemoveAt(i);
+            if (_pushed[i].rb == null || _pushed[i].rb == rb || Mathf.Abs(Time.time - _pushed[i].t) > 6f) _pushed.RemoveAt(i);
         _pushed.Add((rb, Time.time));
     }
 
-    bool PushedRecently(GameObject go)
+    /// <summary>¿Hay algún monstruo pegado a 'p'? Un golpe sin jugador ahí lo ha dado él.</summary>
+    static bool MonsterAt(Vector3 p)
+    {
+        foreach (var m in All)
+            if (m != null && m.Current != State.Dead && Mathf.Abs(m.transform.position.y - p.y) < 3f && Flat(m.transform.position - p).magnitude < 2.2f) return true;
+        return false;
+    }
+
+    static bool PushedRecently(GameObject go)
     {
         var rb = go != null ? go.GetComponentInParent<Rigidbody>() : null;
         if (rb == null) return false;
@@ -210,6 +219,9 @@ public class MonsterAI : MonoBehaviour, IPushable
     HidingSpot _knownSpot;
     HidingSpot _inspect;
     readonly HashSet<HidingSpot> _checked = new HashSet<HidingSpot>();
+
+    /// <summary>Qué monstruo es (Golem, Cinder, Sentinel, Guardian, Brutus...).</summary>
+    public string KindName => Kind();
 
     string Kind()
     {
@@ -400,7 +412,7 @@ public class MonsterAI : MonoBehaviour, IPushable
         if (through * 1.3f > ear && !LineOfSight(Eye, e.position + Vector3.up * 0.8f, e.source != null ? e.source.transform : null)) return;
         // Un ruido pegado a él (lo ha hecho él: un golpe, el clic de una placa que pisa) o de algo que ha tirado: no lo investiga.
         // Tampoco los que vienen de donde le hizo daño una trampa (salvo los pasos de un jugador).
-        if (e.player == null && (heard < 3f || PushedRecently(e.source) || NearDanger(e.position))) return;
+        if (e.player == null && (heard < 3f || PushedRecently(e.source) || NearDanger(e.position) || (e.kind == NoiseKind.Impact && MonsterAt(e.position)))) return;
         if (Steered) return;
         if (Time.time < _calmUntil && !Hunting) return;   // se está apartando de un fuego: si no, oye pasos y vuelve a cruzarlo
         if (Current == State.Chase || Current == State.Attack)
@@ -564,12 +576,14 @@ public class MonsterAI : MonoBehaviour, IPushable
         if (_ice != null && !Iced) { Destroy(_ice); _ice = null; }
         if (Frozen || Held)
         {
+            _stuckFor = 0f;
             if (!_agent.isStopped) _agent.isStopped = true;
             _agent.velocity = Vector3.zero;
             return;
         }
         if (_agent.isStopped && Current != State.Attack && (Current != State.Suspicious || Steered)) _agent.isStopped = false;
         if (!Steered) Step();
+        Unstick(Time.deltaTime);
         PushDoors();
         if (_push.sqrMagnitude > 0.0001f)
         {
@@ -658,7 +672,7 @@ public class MonsterAI : MonoBehaviour, IPushable
                 if (SeesTarget) { _lastSeen = now; _lastKnown = Target.position; }
                 if (now - _chaseStart > maxChaseTime) { Reason = $"persecución máxima ({maxChaseTime:0} s): se rinde"; Set(State.GiveUp); PickWander(); break; }   // los golpes cuentan
                 if (now - _lastSeen > loseSightTime) { Reason = $"le pierde de vista {loseSightTime:0} s: le busca"; StartSearch(); break; }
-                if (!SeesTarget && now - _lastSeen > 1f && Flat(_lastKnown - transform.position).magnitude < 1f) { Reason = "llega a donde le vio y no está: le busca"; StartSearch(); break; }
+                if (!SeesTarget && now - _lastSeen > 1f && (Arrived || Flat(_lastKnown - transform.position).magnitude < 1f)) { Reason = "llega a donde le vio y no está: le busca"; StartSearch(); break; }
                 // Mientras le sigue la pista va a por él; cerca y de cara, le golpea.
                 if (now >= _nextRepath) { _nextRepath = now + 0.2f; GoTo(_lastKnown); }   // nunca a donde está de verdad si no le ve ni le oye
                 float dist = Flat(Target.position - transform.position).magnitude;
@@ -838,11 +852,68 @@ public class MonsterAI : MonoBehaviour, IPushable
             var rb = c.attachedRigidbody;
             // Merodeando no tira lo que arde, explota o se rompe, ni el objeto del encargo (playtest 4: empujaba a 1,8 m por
             // delante, volcaba los braseros y se quemaba con las brasas). Persiguiendo, se lleva todo por delante.
-            if (rb != null && !Hunting && (rb.GetComponent<TippingBrazier>() != null || rb.GetComponent<PowderBarrel>() != null || rb.GetComponent<OilJar>() != null ||
-                                           rb.GetComponent<WaterJar>() != null || rb.GetComponent<QuestItem>() != null || rb.GetComponent<Furniture>() != null || rb.GetComponent<LootTable>() != null || rb.GetComponent<HidingSpot>() != null)) continue;
+            if (rb != null && !Hunting && (Delicate(rb) || rb.GetComponent<Furniture>() != null || rb.GetComponent<LootTable>() != null || rb.GetComponent<HidingSpot>() != null)) continue;
             if (rb != null && !rb.isKinematic && rb.mass < 80f) { rb.AddForce(Flat(v).normalized * 60f, ForceMode.Force); MarkPushed(rb); }
         }
     }
+
+    // ---- atascos (2026-12-23, playtest 7: Dozer, Screamer y guardián pasaron minutos empujando contra un mueble u otro monstruo)
+    Vector3 _stuckAt;
+    float _stuckFor, _squeezeUntil = -1f;
+    int _stuckTries;
+    ObstacleAvoidanceType _avoidance;
+
+    /// <summary>
+    /// Quiere andar y lleva <see cref="StuckTime"/> s en el sitio: aparta los muebles que tenga delante y deja un momento de
+    /// esquivar a los demás; si sigue igual, se busca otro destino (cazando, insiste).
+    /// </summary>
+    public const float StuckTime = 1.5f;
+
+    void Unstick(float dt)
+    {
+        if (_squeezeUntil > 0f && Time.time >= _squeezeUntil) { _squeezeUntil = -1f; _agent.obstacleAvoidanceType = _avoidance; }
+        bool wants = VelocityOverride == null && !_agent.isStopped && _agent.hasPath && !_agent.pathPending && !Arrived && _agent.speed > 0.1f;
+        if (!wants) { _stuckFor = 0f; return; }
+        if (Flat(transform.position - _stuckAt).magnitude > 0.4f) { _stuckAt = transform.position; _stuckFor = 0f; _stuckTries = 0; return; }
+        _stuckFor += dt;
+        if (_stuckFor < StuckTime) return;
+        _stuckFor = 0f;
+        _stuckTries++;
+        if (_squeezeUntil < 0f) _avoidance = _agent.obstacleAvoidanceType;
+        _squeezeUntil = Time.time + 2f;
+        _agent.obstacleAvoidanceType = ObstacleAvoidanceType.NoObstacleAvoidance;
+        Shove();
+        if (_stuckTries < 2 || Hunting || Steered) return;
+        _stuckTries = 0;
+        Reason = "atascado: se va a otro sitio";
+        if (Current != State.GiveUp) Set(State.Wander);
+        _pauseUntil = -1f;
+        PickWander();
+    }
+
+    /// <summary>Aparta hacia un lado lo que tenga delante y se pueda mover (nunca lo que arde, explota o se rompe, ni donde haya alguien).</summary>
+    void Shove()
+    {
+        var dir = Flat(_agent.steeringTarget - transform.position).normalized;
+        if (dir.sqrMagnitude < 0.1f) dir = transform.forward;
+        int n = Physics.OverlapSphereNonAlloc(transform.position + Vector3.up * 0.7f + dir * 0.7f, 1f, Overlap, ~0, QueryTriggerInteraction.Ignore);
+        Done.Clear();
+        for (int i = 0; i < n; i++)
+        {
+            var rb = Overlap[i] != null ? Overlap[i].attachedRigidbody : null;
+            if (rb == null || rb.isKinematic || rb.mass > 150f || !Done.Add(rb) || Delicate(rb)) continue;
+            var spot = rb.GetComponent<HidingSpot>();
+            if (spot != null && AlivePlayers().Exists(p => p != null && spot.Contains(p.transform.position + Vector3.up * 0.3f))) continue;
+            var side = Vector3.Cross(Vector3.up, dir);
+            if (Vector3.Dot(rb.worldCenterOfMass - transform.position, side) < 0f) side = -side;
+            rb.AddForce((dir * 0.5f + side).normalized * 1.8f + Vector3.up * 0.3f, ForceMode.VelocityChange);
+            MarkPushed(rb);
+        }
+        Done.Clear();
+    }
+
+    static bool Delicate(Rigidbody rb) => rb.GetComponent<TippingBrazier>() != null || rb.GetComponent<PowderBarrel>() != null || rb.GetComponent<OilJar>() != null ||
+                                          rb.GetComponent<WaterJar>() != null || rb.GetComponent<QuestItem>() != null;
 
     public void Push(Vector3 impulse)
     {

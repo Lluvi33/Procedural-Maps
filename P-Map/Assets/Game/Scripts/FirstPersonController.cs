@@ -95,6 +95,45 @@ public class FirstPersonController : MonoBehaviour, IPushable
     /// <summary>Tumbado (o debajo de algo donde no cabe agachado).</summary>
     public bool IsProne { get; private set; }
 
+    [Header("Cuerpo (2026-12-22, petición: \"como en R.E.P.O., la sensación de que el personaje soy yo\")")]
+    [Tooltip("Cuánto se mueve la cabeza al andar, frenar, aterrizar... (0 = cámara quieta, 1 = normal). Bájalo si marea.")]
+    [Range(0f, 1.5f)] public float cameraMotion = 1f;
+    [Tooltip("Suavizado del ratón (s): con las manos vacías y con algo muy pesado agarrado (cuesta girarse).")]
+    public float lookSmooth = 0.012f, heavyLookSmooth = 0.075f;
+    [Tooltip("Andar hacia atrás y de lado es más lento (×).")]
+    public float backSpeed = 0.82f, sideSpeed = 0.94f;
+    [Tooltip("FOV extra a toda carrera (grados).")]
+    public float runFov = 6f;
+    [Tooltip("La caída pesa más que la subida (×), y soltar Espacio pronto da un salto corto (×).")]
+    public float fallGravity = 1.25f, shortJumpGravity = 2.2f;
+    [Tooltip("Margen para saltar: justo después de dejar un borde y justo antes de tocar el suelo (s).")]
+    public float jumpGrace = 0.12f;
+    [Tooltip("Agacharse corriendo: te deslizas. Frenada (m/s²; 0 = no hay deslizamiento) y stamina que cuesta.")]
+    public float slideDrag = 5.5f, slideCost = 8f;
+
+    /// <summary>Cabeza, manos, pisadas y respiración.</summary>
+    public BodyMotion Body { get; private set; }
+    /// <summary>Cada apoyo: pie (0 izquierdo, 1 derecho) y fuerza (1 = andando; corriendo ~2). Para sonidos y efectos.</summary>
+    public event System.Action<int, float> Footstep;
+    /// <summary>Al aterrizar, con la velocidad de caída (m/s).</summary>
+    public event System.Action<float> Landed;
+    /// <summary>Respiración audible al cansarse: true = coge aire; fuerza 0-1.</summary>
+    public event System.Action<bool, float> Breathed;
+    /// <summary>Empieza a deslizarse.</summary>
+    public event System.Action SlideStarted;
+    /// <summary>Deslizándose por el suelo (agacharse corriendo).</summary>
+    public bool IsSliding { get; private set; }
+
+    /// <summary>Golpe de cámara (grados: arriba, derecha) que vuelve solo: espadazos, golpes recibidos...</summary>
+    public void Kick(float up, float right) => Body?.Kick(up, right);
+
+    Vector3 _moveVel;              // velocidad horizontal con la que anda (sin empujones)
+    Vector2 _look;                 // giro del ratón que falta por aplicar
+    float _yawRate, _pitchRate, _fov, _slope, _fallSpeed;
+    float _groundedAt = -10f, _jumpAt = -10f;
+    bool _jumping, _onGround = true, _wasCtrl;
+    PhysicsGrabber _grabber;
+
     CharacterController _cc;
     Health _health;
     float _pitch;
@@ -120,7 +159,10 @@ public class FirstPersonController : MonoBehaviour, IPushable
         transform.position = pos;
         _cc.enabled = on;
         _verticalSpeed = 0f;
-        _push = Vector3.zero;
+        _push = _moveVel = Vector3.zero;
+        IsSliding = false;
+        _fallSpeed = 0f;
+        Body?.Reset();
         _safePos = pos;
         _hasSafe = true;
     }
@@ -139,6 +181,10 @@ public class FirstPersonController : MonoBehaviour, IPushable
         _standCenter = _cc.center;
         _standRadius = _cc.radius;
         _standStep = _cc.stepOffset;
+        _grabber = GetComponentInChildren<PhysicsGrabber>(true);
+        Body = new BodyMotion();
+        Body.Contact += (foot, k) => Footstep?.Invoke(foot, k);
+        Body.Breath += (inhale, k) => Breathed?.Invoke(inhale, k);
         ApplyFov();
     }
 
@@ -199,6 +245,7 @@ public class FirstPersonController : MonoBehaviour, IPushable
             if (c == null || c == _cc || c.transform.IsChildOf(transform)) continue;
             var g = c.GetComponentInParent<Grabbable>();
             if (g != null && g.IsHeld) continue;
+            if (c.GetComponentInParent<MonsterAI>() != null) continue;   // con un monstruo encima no podías levantarte (playtest 7)
             return false;
         }
         return true;
@@ -220,12 +267,31 @@ public class FirstPersonController : MonoBehaviour, IPushable
     public void ApplyFov()
     {
         if (_cam == null && cameraPivot != null) _cam = cameraPivot.GetComponent<Camera>();
-        if (_cam != null && !Mathf.Approximately(_cam.fieldOfView, fieldOfView)) _cam.fieldOfView = fieldOfView;
+        if (_cam != null && !Mathf.Approximately(_cam.fieldOfView, fieldOfView + _fov)) _cam.fieldOfView = fieldOfView + _fov;
     }
 
     void OnValidate() => ApplyFov();
 
-    void OnEnable() => SetCursorLocked(true);
+    void OnEnable()
+    {
+        SetCursorLocked(true);
+        if (_health != null) _health.Damaged += OnDamaged;
+    }
+
+    void OnDisable() { if (_health != null) _health.Damaged -= OnDamaged; }
+
+    /// <summary>Un golpe te gira la cabeza hacia el otro lado (el fuego, que va a gotas, casi no).</summary>
+    void OnDamaged(Health h, DamageInfo d)
+    {
+        float k = Mathf.Clamp01(d.amount / 40f);
+        if (k < 0.08f || cameraPivot == null || (d.type == DamageType.Fire && d.amount < 8f)) return;
+        // De dónde viene: quien lo ha hecho (el punto del golpe suele ser el centro del propio jugador).
+        Vector3 from = (d.source != null ? d.source.transform.position : d.point) - cameraPivot.position;
+        from.y = 0f;
+        float side = from.sqrMagnitude > 1e-4f ? Vector3.Dot(from.normalized, transform.right) : 0f;
+        Kick(3f + 5f * k, -side * 7f * k);
+        Shake(0.2f + 0.35f * k);
+    }
 
     float _shake;
 
@@ -278,25 +344,9 @@ public class FirstPersonController : MonoBehaviour, IPushable
         if (dead || kb.spaceKey.wasPressedThisFrame || kb.leftShiftKey.wasPressedThisFrame) _wantProne = false;
         if (LowGapAhead()) _squeezeUntil = Time.time + 0.5f;
         UpdateCrouch(!dead && ctrl, Time.deltaTime, !dead && (_wantProne || Time.time < _squeezeUntil));
-        if (InputLocked)
-        {
-            Vector2 look = mouse.delta.ReadValue() * mouseSensitivity;
-            transform.Rotate(0f, look.x, 0f);
-            _pitch = Mathf.Clamp(_pitch - look.y, -85f, 85f);
-        }
-
-        // Muerto: la cámara cae al suelo y se ladea (hasta que haya fantasmas).
-        _deadBlend = Mathf.MoveTowards(_deadBlend, dead ? 1f : 0f, Time.deltaTime * (IsDown ? 5f : 2.5f));
-        _downSpin = Mathf.MoveTowards(_downSpin, 0f, Time.deltaTime * 1.4f);
-        if (cameraPivot != null)
-        {
-            _shake = Mathf.MoveTowards(_shake, 0f, Time.deltaTime * 1.8f);
-            float sx = (Mathf.PerlinNoise(Time.time * 25f, 0f) - 0.5f) * 6f * _shake * _shake;
-            float sy = (Mathf.PerlinNoise(0f, Time.time * 25f) - 0.5f) * 6f * _shake * _shake;
-            cameraPivot.localRotation = Quaternion.Euler(_pitch + sx + 40f * _downSpin * Mathf.Sin(_downSpin * 9f), sy, 35f * _deadBlend + 70f * _downSpin * _downSpin);
-            var standing = _pivotHeight + Vector3.down * CrouchDrop;   // agachado, la cámara baja lo mismo que la cabeza
-            cameraPivot.localPosition = Vector3.Lerp(standing, new Vector3(_pivotHeight.x, 0.3f, _pivotHeight.z), _deadBlend);
-        }
+        float dt = Time.deltaTime;
+        float load = _grabber != null ? _grabber.HeldWeight : 0f;
+        Look(mouse, load, dt);
 
         Vector2 input = Vector2.zero;
         if (!dead)
@@ -315,29 +365,163 @@ public class FirstPersonController : MonoBehaviour, IPushable
         else RegenStamina(Time.deltaTime);
         _wish = transform.right * input.x + transform.forward * input.y;
         float speed = (IsProne ? proneSpeed : IsCrouching ? crouchSpeed : IsRunning ? runSpeed : walkSpeed) * speedMultiplier * carrySpeedMultiplier * envSpeedMultiplier;
-        Vector3 move = (transform.right * input.x + transform.forward * input.y) * speed;
+        speed *= 1f - (1f - backSpeed) * Mathf.Max(0f, -input.y) - (1f - sideSpeed) * Mathf.Abs(input.x) * (1f - Mathf.Abs(input.y));
 
         bool grounded = _cc.isGrounded;
-        if (grounded)
-        {
-            if (_verticalSpeed < 0f) _verticalSpeed = -2f;
-            if (!dead && !IsCrouching && !carryBlocksRun && kb.spaceKey.wasPressedThisFrame && Stamina >= jumpCost * staminaCostMultiplier && !Exhausted)
-            {
-                SpendStamina(jumpCost);
-                _verticalSpeed = Mathf.Sqrt(jumpHeight * -2f * gravity);
-            }
-        }
-        _verticalSpeed += gravity * Time.deltaTime;
+        if (grounded) { _groundedAt = Time.time; if (_verticalSpeed <= 0f) _jumping = false; }
+        if (kb.spaceKey.wasPressedThisFrame) _jumpAt = Time.time;
 
-        move += _push;
-        _push = Vector3.MoveTowards(_push, Vector3.zero, pushDrag * (grounded ? 1f : 0.3f) * Time.deltaTime * Mathf.Max(1f, _push.magnitude));
+        // Deslizarse: agacharse a la carrera.
+        bool ducked = ctrl && !_wasCtrl;
+        _wasCtrl = ctrl;
+        if (ducked && !dead && grounded && !IsSliding && !carryBlocksRun && slideDrag > 0f && !IsProne
+            && _moveVel.magnitude > walkSpeed * 1.2f && SpendStamina(slideCost))
+        {
+            IsSliding = true;
+            _moveVel = _moveVel.normalized * Mathf.Max(_moveVel.magnitude, runSpeed * 1.08f * speedMultiplier);
+            SlideStarted?.Invoke();
+        }
+        if (IsSliding)
+        {
+            // Frena solo y casi no se puede girar; se acaba al ir despacio, al levantarse o al caer.
+            float left = _moveVel.magnitude - slideDrag * dt;
+            var dir = Vector3.Slerp(_moveVel.normalized, _wish.sqrMagnitude > 0.01f ? _wish.normalized : _moveVel.normalized, 1f - Mathf.Exp(-1.2f * dt));
+            dir.y = 0f;
+            _moveVel = dir.normalized * Mathf.Max(0f, left);
+            if (dead || !IsCrouching || left <= crouchSpeed * 1.15f || Time.time - _groundedAt > 0.2f) IsSliding = false;
+        }
+        else _moveVel = BodyMotion.Accelerate(_moveVel, _wish * speed, grounded, load, walkSpeed, dt);
+
+        if (grounded && _verticalSpeed < 0f) _verticalSpeed = -2f;
+        if (Time.time - _jumpAt <= jumpGrace && Time.time - _groundedAt <= jumpGrace && !_jumping
+            && !dead && !IsCrouching && !carryBlocksRun && Stamina >= jumpCost * staminaCostMultiplier && !Exhausted)
+        {
+            SpendStamina(jumpCost);
+            _verticalSpeed = Mathf.Sqrt(jumpHeight * -2f * gravity);
+            _jumping = true;
+            _jumpAt = -10f;
+            Body?.Jump();
+        }
+        float pull = grounded ? 1f : _verticalSpeed <= 0f ? fallGravity : _jumping && !kb.spaceKey.isPressed ? shortJumpGravity : 1f;
+        _verticalSpeed += gravity * pull * dt;
+
+        Vector3 move = _moveVel * (Body != null && !IsSliding ? Body.Surge : 1f) + _push;
+        _push = Vector3.MoveTowards(_push, Vector3.zero, pushDrag * (grounded ? 1f : 0.3f) * dt * Mathf.Max(1f, _push.magnitude));
         move.y = _verticalSpeed;
 
         Velocity = move;
         // Pegado al suelo al bajar escaleras y rampas (si no, baja a saltitos y no responde al salto).
         if (grounded && _verticalSpeed <= 0f) move.y -= SlopeStick(move, _cc.slopeLimit);
-        if (_cc.enabled) _cc.Move(move * Time.deltaTime);
+        var before = transform.position;
+        if (_cc.enabled && (_cc.Move(move * dt) & CollisionFlags.Above) != 0 && _verticalSpeed > 0f) _verticalSpeed = 0f;   // en el techo no te quedas pegado
+        Feel(transform.position - before, grounded, dead, load, dt);
         CheckFallOut(grounded);
+    }
+
+    /// <summary>
+    /// Ratón: gira el cuerpo y la vista con un suavizado mínimo (no se nota como retraso, quita el temblor del sensor); con
+    /// algo pesado en las manos cuesta más girarse.
+    /// </summary>
+    void Look(Mouse mouse, float load, float dt)
+    {
+        if (InputLocked && dt > 0f) _look += mouse.delta.ReadValue() * mouseSensitivity;
+        else _look = Vector2.zero;
+        float smooth = Mathf.Lerp(lookSmooth, heavyLookSmooth, load);
+        Vector2 now = smooth > 1e-4f ? _look * (1f - Mathf.Exp(-dt / smooth)) : _look;
+        _look -= now;
+        transform.Rotate(0f, now.x, 0f);
+        float old = _pitch;
+        _pitch = Mathf.Clamp(_pitch - now.y, -85f, 85f);
+        if (dt <= 0f) return;
+        _yawRate = Mathf.Clamp(now.x / dt, -900f, 900f);
+        _pitchRate = Mathf.Clamp((old - _pitch) / dt, -900f, 900f);
+    }
+
+    /// <summary>Lo que ha pasado de verdad al moverse ('moved') → cuerpo (<see cref="BodyMotion"/>) → cámara.</summary>
+    void Feel(Vector3 moved, bool wasGrounded, bool dead, float load, float dt)
+    {
+        if (Body == null || cameraPivot == null || dt <= 0f) return;
+        bool grounded = _cc.isGrounded;
+        var flat = new Vector3(moved.x, 0f, moved.z);
+        float dist = flat.magnitude;
+
+        // Un escalón (sube o baja más de lo que daría una rampa): los ojos no pegan un salto.
+        if (grounded && wasGrounded && Mathf.Abs(moved.y) > dist * 1.2f + 0.03f) Body.StepUp(moved.y);
+        if (dist > 1e-4f && grounded) _slope = Mathf.Lerp(_slope, Mathf.Clamp(moved.y / dist, -1f, 1f), 1f - Mathf.Exp(-8f * dt));
+
+        // Aterrizar: las piernas absorben y se pierde algo de carrera.
+        if (!grounded) { _fallSpeed = Mathf.Max(_fallSpeed, -_verticalSpeed); _onGround = false; }
+        else if (!_onGround)
+        {
+            _onGround = true;
+            if (_fallSpeed > 3.5f)   // bajar un bordillo no cuenta
+            {
+                _moveVel *= Body.Land(_fallSpeed);
+                Landed?.Invoke(_fallSpeed);
+            }
+            _fallSpeed = 0f;
+        }
+
+        Body.walkSpeed = walkSpeed;
+        Body.runSpeed = runSpeed;
+        Body.Tick(dt, new BodyMotion.Sense
+        {
+            velocity = flat / dt,
+            right = transform.right,
+            forward = transform.forward,
+            walk = dead ? 0f : Mathf.Min(dist / dt, _moveVel.magnitude),   // contra una pared no se dan pasos; empujado, tampoco
+            verticalSpeed = _verticalSpeed,
+            grounded = grounded,
+            sliding = IsSliding,
+            crouch = _crouch,
+            prone = _prone,
+            load = load,
+            tired = 1f - Stamina / Mathf.Max(1f, maxStamina),
+            yawRate = _yawRate,
+            pitchRate = _pitchRate,
+            slope = _slope,
+            eyeDrop = CrouchDrop,
+        });
+
+        // Correr abre la vista (según lo que corres de verdad, no según la tecla).
+        float fast = Mathf.InverseLerp(walkSpeed * 1.05f, runSpeed, _moveVel.magnitude);
+        _fov = Mathf.Lerp(_fov, runFov * fast * cameraMotion, 1f - Mathf.Exp(-dt * 5f));
+        ApplyFov();
+
+        // Muerto o tirado: la cámara cae al suelo y se ladea.
+        _deadBlend = Mathf.MoveTowards(_deadBlend, dead ? 1f : 0f, dt * (IsDown ? 5f : 2.5f));
+        _downSpin = Mathf.MoveTowards(_downSpin, 0f, dt * 1.4f);
+        _shake = Mathf.MoveTowards(_shake, 0f, dt * 1.8f);
+        float sx = (Mathf.PerlinNoise(Time.time * 25f, 0f) - 0.5f) * 6f * _shake * _shake;
+        float sy = (Mathf.PerlinNoise(0f, Time.time * 25f) - 0.5f) * 6f * _shake * _shake;
+        float k = cameraMotion * (1f - _deadBlend);
+        Vector3 tilt = Body.HeadEuler * k;
+        cameraPivot.localRotation = Quaternion.Euler(
+            Mathf.Clamp(_pitch + tilt.x, -89f, 89f) + sx + 40f * _downSpin * Mathf.Sin(_downSpin * 9f),
+            sy + tilt.y,
+            tilt.z + 35f * _deadBlend + 70f * _downSpin * _downSpin);
+        var eye = _pivotHeight + Vector3.down * Body.EyeDrop + Body.HeadPosition * k;
+        // Nunca por debajo del suelo ni metida en lo que haya encima (una mesa). Solo si hay algo: al agacharse, la cabeza
+        // baja con su muelle, algo por detrás del cuerpo; recortarla siempre la dejaba a velocidad fija.
+        float feet = _cc.center.y - _cc.height * 0.5f, top = feet + _cc.height - 0.1f;
+        if (eye.y > top && !Free(new Vector3(eye.x, top, eye.z), new Vector3(eye.x, eye.y + 0.02f, eye.z), 0.09f)) eye.y = top;
+        eye.y = Mathf.Max(eye.y, feet + 0.18f);
+        cameraPivot.localPosition = Vector3.Lerp(eye, new Vector3(_pivotHeight.x, 0.3f, _pivotHeight.z), _deadBlend);
+    }
+
+    /// <summary>Contra una pared se pierde la carrera que iba hacia ella (si no, al soltarse saldría disparado) y se nota el golpe.</summary>
+    void OnControllerColliderHit(ControllerColliderHit hit)
+    {
+        if (Mathf.Abs(hit.normal.y) > 0.5f || Mathf.Abs(hit.moveDirection.y) > 0.5f) return;   // suelo, techo o el canto de un escalón al pisarlo
+        var rb = hit.collider.attachedRigidbody;
+        if (rb != null && (!rb.isKinematic || hit.collider.GetComponentInParent<SwingDoor>() != null)) return;   // lo que se empuja (BodyPusher)
+        var n = new Vector3(hit.normal.x, 0f, hit.normal.z);
+        if (n.sqrMagnitude < 1e-4f) return;
+        n.Normalize();
+        float into = -Vector3.Dot(_moveVel, n);
+        if (into <= 0f) return;
+        _moveVel += n * into;
+        if (into > 2.4f) Body?.Bump(transform.InverseTransformDirection(-n), into);
     }
 
     /// <summary>

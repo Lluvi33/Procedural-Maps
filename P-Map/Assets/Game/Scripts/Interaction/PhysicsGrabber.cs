@@ -27,12 +27,20 @@ public class PhysicsGrabber : MonoBehaviour
     public float maxMass = 60f;
     [Tooltip("Si se aleja más de esto del punto de agarre (atascado), se suelta.")]
     public float breakDistance = 1.6f;
+    [Tooltip("...y sigue así estos segundos (un roce con una esquina no lo suelta).")]
+    public float breakTime = 0.8f;
+    float _far;
 
     [Header("Lanzar")]
     public float throwSpeed = 10f;
 
     public Grabbable Held { get; private set; }
     public Grabbable LookingAt { get; private set; }
+    /// <summary>Lo que pesa en las manos lo que llevas (0 nada o ligero, 1 ≥ 'heavyMass'): el cuerpo lo nota (FirstPersonController).</summary>
+    public float HeldWeight => Held == null || Held.Body == null ? 0f : Mathf.InverseLerp(comfortableMass, heavyMass, Held.Body.mass);
+    [Tooltip("Desde esta masa (kg) llevarlo se nota del todo: cuesta girarse, arrancar y frenar.")]
+    public float heavyMass = 35f;
+    RigidbodyInterpolation _oldInterpolation;
     /// <summary>Por qué se soltó lo último (registro: distinguir soltarlo de que se atasque).</summary>
     public string LastRelease { get; private set; } = "-";
     public Transform Owner => owner != null ? owner : transform.root;
@@ -86,6 +94,7 @@ public class PhysicsGrabber : MonoBehaviour
         if (g == null || !CanGrab(g)) return;
         Held = g;
         g.HeldBy = this;
+        _far = 0f;
         var rb = g.Body;
         _localAnchor = rb.transform.InverseTransformPoint(point);
         _distance = Mathf.Clamp(distance, minHoldDistance, reach);
@@ -93,6 +102,9 @@ public class PhysicsGrabber : MonoBehaviour
         _oldAngularDamping = rb.angularDamping;
         rb.useGravity = false;
         rb.angularDamping = 5f;
+        // La física va a 50 Hz y la cámara a los FPS de la pantalla: sin interpolar, lo que llevas tiembla al andar.
+        _oldInterpolation = rb.interpolation;
+        rb.interpolation = RigidbodyInterpolation.Interpolate;
     }
 
     public void Release()
@@ -106,6 +118,7 @@ public class PhysicsGrabber : MonoBehaviour
         {
             rb.useGravity = _hadGravity;
             rb.angularDamping = _oldAngularDamping;
+            rb.interpolation = _oldInterpolation;
         }
         g.NotifyReleased();
     }
@@ -130,9 +143,12 @@ public class PhysicsGrabber : MonoBehaviour
         Vector3 target = transform.position + transform.forward * _distance;
         Vector3 anchor = rb.transform.TransformPoint(_localAnchor);
         Vector3 delta = target - anchor;
-        if (delta.magnitude > breakDistance) { LastRelease = $"SE ATASCA (a {delta.magnitude:0.0} m de la mano)"; Release(); return; }
+        // Enganchado en algo: tira un poco hacia arriba para sacarlo y solo se suelta si no hay manera.
+        _far = delta.magnitude > breakDistance ? _far + Time.fixedDeltaTime : 0f;
+        if (_far > breakTime || delta.magnitude > breakDistance * 2.2f) { LastRelease = $"SE ATASCA (a {delta.magnitude:0.0} m de la mano)"; Release(); return; }
         float k = Mathf.Clamp(comfortableMass / (g.handlingMass > 0f ? g.handlingMass : rb.mass), 0.15f, 1f);
         Vector3 wanted = Vector3.ClampMagnitude(delta * followStrength * k, maxFollowSpeed * k);
+        if (_far > 0.15f) wanted += Vector3.up * 1.5f;
         rb.linearVelocity = Vector3.Lerp(rb.linearVelocity, wanted, 1f - Mathf.Exp(-20f * Time.fixedDeltaTime));
         // Lo pesado cuelga: algo de gravedad residual.
         if (k < 1f) rb.AddForce(Physics.gravity * (1f - k) * 0.5f, ForceMode.Acceleration);

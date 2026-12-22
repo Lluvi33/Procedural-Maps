@@ -149,7 +149,7 @@ public class BrutusTraits : MonoBehaviour
                 continue;
             }
             if (mon != null) { mon.Push((_dir + side) * 14f); h.Damage(new DamageInfo(15f, DamageType.Impact, c.bounds.center, Vector3.zero, gameObject)); continue; }
-            if (h != null) h.Damage(new DamageInfo(60f, DamageType.Impact, c.bounds.center, Vector3.zero, gameObject));   // cajas, vasijas, barriles...
+            if (h != null) h.Damage(new DamageInfo(90f, DamageType.Impact, c.bounds.center, Vector3.zero, gameObject));   // cajas, vasijas, barriles...
             if (rb != null && !rb.isKinematic) rb.AddForceAtPosition((_dir * 6f + side * 2f + Vector3.up * 2f) * Mathf.Min(rb.mass, 60f), c.bounds.center + Vector3.up * 0.2f, ForceMode.Impulse);
         }
     }

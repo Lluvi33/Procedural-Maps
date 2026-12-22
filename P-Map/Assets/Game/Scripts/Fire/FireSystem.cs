@@ -43,15 +43,26 @@ public static class FireSystem
                 var v = Vine.All[s];
                 if (v != null && v != fromVine) lit += v.Expose(firePos, ra, radius, dt, source, lineOfSight);
             }
+        bool held = source != null && source.contactSpace == null && source.lineOfSightIgnore != null;   // la antorcha de un jugador
+        var hand = held ? source.GetComponentInParent<HandTorch>() : null;
+        // Sin alzarla, a un mueble le cuesta diez veces más (playtest 7: te escondías con ella y el armario ardía en 1 s).
+        float slow = hand != null && !hand.RaiseHeld ? 0.1f : 1f;
         for (int i = targets.Count - 1; i >= 0; i--)
         {
             if (i >= targets.Count) continue;
             var t = targets[i];
             if (t == null || t == source || t.IsBurning || !t.canIgnite || t.IsWet) continue;
-            var p = t.FirePosition;
-            if (Gap(firePos, ra, p, t.catchRadius) > radius) continue;
-            if (lineOfSight && !Clear(Toward(firePos, ra, p), Toward(p, t.catchRadius, firePos), source, t)) continue;
-            if (t.Expose(dt)) lit++;
+            float gap = t.GapTo(firePos, ra);
+            // Un mueble no prende por pasar al lado con la antorcha: hay que acercársela (30 cm).
+            if (gap > (held && t.contactSpace != null ? radius * 0.6f : radius))
+            {
+                if (t.harmless != null && source != null && gap > radius + 1f) t.harmless.Remove(source);   // se ha apartado de él
+                continue;
+            }
+            if (t.harmless != null && source != null && t.harmless.Contains(source)) continue;
+            var p = t.ContactPoint(firePos);
+            if (lineOfSight && !Clear(Toward(firePos, ra, p), t.contactSpace != null ? p : Toward(p, t.catchRadius, firePos), source, t)) continue;
+            if (t.Expose(t.contactSpace != null ? dt * slow : dt)) lit++;
         }
         return lit;
     }
@@ -78,8 +89,9 @@ public static class FireSystem
             if (i >= targets.Count) continue;
             var t = targets[i];
             if (t == null || t == source || t.IsBurning || !t.canIgnite || t.IsWet) continue;
-            var p = t.FirePosition;
-            if (Gap(center, 0f, p, t.catchRadius) > radius || !Clear(center, Toward(p, t.catchRadius, center), source, t)) continue;
+            if (t.GapTo(center, 0f) > radius) continue;
+            var p = t.ContactPoint(center);
+            if (!Clear(center, t.contactSpace != null ? p : Toward(p, t.catchRadius, center), source, t)) continue;
             if (Flammable.IgniteRequest(t)) lit++;
         }
         return lit;

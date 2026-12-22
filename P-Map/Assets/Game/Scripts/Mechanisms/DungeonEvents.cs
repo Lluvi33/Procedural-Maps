@@ -18,7 +18,7 @@ using UnityEngine.InputSystem;
 /// - el guardián del objeto del encargo (<see cref="GuardianTraits"/>) y <see cref="specialMonsters"/> al azar entre Screamer,
 ///   Brutus, Dozer y Boomer (<see cref="ScreamerTraits"/>, <see cref="BrutusTraits"/>...), hechos
 ///   sobre el monstruo de prueba del <see cref="MonsterSpawner"/>.
-/// Durante la partida lanza ráfagas de viento (<see cref="WindGust"/>) por pasillos cerca del jugador. Pruebas: F3 lanza una ya; F12 trae un especial.
+/// El viento sale de respiraderos rotos y fijos (<see cref="WindVent"/>). Pruebas: F3 hace soplar ya el más cercano; F12 trae un especial.
 /// Todo con primitivas en runtime (testeo); materiales sacados de DungeonMechanics y Expedition.
 /// </summary>
 [RequireComponent(typeof(MapBuilder))]
@@ -63,7 +63,10 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
     [Min(0)] public int screamerGuillotines = 3;
 
     [Header("Viento")]
-    public Vector2 windEvery = new Vector2(45f, 90f);
+    [Tooltip("Respiraderos rotos por mapa: el viento solo sale de ellos.")]
+    [Range(0, 6)] public int windVents = 3;
+    [Tooltip("Segundos entre ráfagas de cada uno (fijo para cada respiradero).")]
+    public Vector2 windPeriod = new Vector2(22f, 34f);
     public float windNear = 22f;
 
     /// <summary>El del mapa en juego.</summary>
@@ -80,6 +83,7 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
 
     // Lo que hay en el mapa actual (para el registro, EventsLogger).
     public List<TrapRoom> Traps { get; } = new List<TrapRoom>();
+    public List<WindVent> Vents { get; } = new List<WindVent>();
     public List<GasRoom> Gases { get; } = new List<GasRoom>();
     public Altar AltarPlaced { get; private set; }
     /// <summary>Lo que no se ha podido poner y por qué.</summary>
@@ -87,8 +91,6 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
 
     MapBuilder _builder;
     Transform _root;
-    float _nextWind = -1f;
-    PcgRandom _windRng;
     readonly List<int> _corridors = new List<int>();
     string _summary = "";
 
@@ -153,6 +155,7 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
         _root.SetParent(b.MapRoot, false);
         Traps.Clear();
         Gases.Clear();
+        Vents.Clear();
         Skipped.Clear();
         AltarPlaced = null;
         _summary = "";
@@ -171,8 +174,6 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
         Player = b.player;
         var layout = b.CurrentLayout;
         var rng = new PcgRandom(PcgRandom.Mix(layout.seed, 9700 + layout.attempt));
-        _windRng = new PcgRandom(PcgRandom.Mix(layout.seed, 9750 + layout.attempt));
-        _nextWind = Time.time + 25f + _windRng.Range(20);
         OilPrefab = null;
         var jar = b.MapRoot.GetComponentInChildren<OilJar>(true);
         if (jar != null) OilPrefab = jar.spillPrefab;
@@ -275,7 +276,7 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
         {
             if (gas >= gasRooms) break;
             if (used.Contains(m) || danger[m] < dangerSpacing) continue;
-            Gases.Add(GasRoom.Create(RoomArea.Of(b, m), new PcgRandom(PcgRandom.Mix(layout.seed, 9780 + m)), darkMaterial, _root));
+            Gases.Add(GasRoom.Create(RoomArea.Of(b, m), new PcgRandom(PcgRandom.Mix(layout.seed, 9780 + m)), this, _root));
             used.Add(m);
             gas++;
             _summary += $"gas en {m}, ";
@@ -308,6 +309,8 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
         if (gas < gasRooms) Skipped.Add($"solo {gas} de {gasRooms} salas con gas");
         if (altar && AltarPlaced == null) Skipped.Add("sin altar: no cabe en ninguna sala libre");
         if (library && !_summary.Contains("biblioteca")) Skipped.Add("sin biblioteca: no cabe en ninguna sala libre");
+
+        PlaceVents(b, new HashSet<int>(used), new PcgRandom(PcgRandom.Mix(layout.seed, 9750 + layout.attempt)));
 
         // Muebles (antes que los monstruos, para que no salgan encima; no en las salas trampa ni en la biblioteca).
         if (furniture || Sealed.Count > 0) EnsureTemplates();
@@ -563,7 +566,7 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
                 li.effectRolled = true;
             }
             int chests = 0;
-            for (int i = 0; i < 3; i++) if (props.PlaceOne(b, _templates.fullChest, kv.Key, rng, 44) != null) chests++;
+            for (int i = 0; i < 3; i++) { var full = props.PlaceOne(b, _templates.fullChest, kv.Key, rng, 44); if (full == null) continue; chests++; var mech = GetComponent<DungeonMechanics>(); if (mech != null) mech.AddWood(full); }
             PlaytestLog.Write("EVENTOS", $"{(kv.Value == SealedDoor.Mode.Key ? "Sala con llave" : "Sala secreta")} en el módulo {kv.Key}: {area.doors.Count} puerta(s), pedestal y {chests} cofre(s) llenos.");
         }
     }
@@ -667,7 +670,7 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
             var go = props.PlaceOne(b, e, m, rng, index, near);
             if (go == null) return null;
             FurniturePlaced++;
-            if (dm != null) dm.AddWood(b, go, go.GetComponent<LootChest>() != null ? BurnableWood.Kind.Chest : BurnableWood.Kind.Table, go.transform);
+            if (dm != null) dm.AddWood(go);
             return go;
         }
         for (int m = 1; m < layout.modules.Count; m++)
@@ -717,7 +720,7 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
                         var top = Instantiate(_templates.crate.prefab, first.transform.position + Vector3.up * 0.56f, first.transform.rotation * Quaternion.Euler(0f, rng.Range(30) - 15, 0f), first.transform.parent);
                         top.name = first.name + "_top";
                         top.GetComponent<Furniture>().OnPlaced((int)(PcgRandom.Mix(layout.seed, 49000 + m * 16 + i) & 0x7FFFFFFF));
-                        if (dm != null) dm.AddWood(b, top, BurnableWood.Kind.Table, top.transform);
+                        if (dm != null) dm.AddWood(top);
                         crates++;
                         FurniturePlaced++;
                     }
@@ -806,7 +809,8 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
         obst.carving = true;
         obst.center = new Vector3(0f, 1.1f, 0f);
         obst.size = new Vector3(1.6f, 2.2f, 0.4f);
-        BurnableWood.Add(go, BurnableWood.Kind.Table, visual, new Bounds(new Vector3(0f, 1.1f, 0f), new Vector3(1.6f, 2.2f, 0.4f)), charredMaterial);
+        Matter.Charred = charredMaterial;
+        Matter.Apply(go, BurnableWood.Kind.Table, visual);
         return t;
     }
 
@@ -819,53 +823,76 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
         if (Player == null) Player = _builder.player;
         if (Keyboard.current != null && Keyboard.current.f12Key.wasPressedThisFrame) BringSpecial();
         bool test = Keyboard.current != null && Keyboard.current.f3Key.wasPressedThisFrame;
-        if (!test && (_nextWind < 0f || Time.time < _nextWind)) return;
-        _nextWind = Time.time + windEvery.x + _windRng.Range(Mathf.Max(1, Mathf.RoundToInt(windEvery.y - windEvery.x)));
-        Gust(test);
+        if (test) Gust();
     }
 
-    /// <summary>Lanza una ráfaga por un pasillo cerca del jugador (el más cercano si 'nearest').</summary>
-    public bool Gust(bool nearest = false)
+    /// <summary>Pruebas (F3): sopla ya el respiradero más cercano.</summary>
+    public bool Gust()
     {
-        if (Player == null) return false;
-        var b = _builder;
-        var layout = b.CurrentLayout;
-        // Mejor los largos y cercanos: en un pasillo de 4 m o a 28 m no se nota (playtest 3).
-        var cands = new List<int>();
-        int best = -1;
-        float bestD = float.MaxValue;
-        for (int pass = 0; pass < 3 && cands.Count == 0; pass++)
-            foreach (int m in _corridors)
-            {
-                var inst = b.Instances[m];
-                var lb = WallSpots.LocalBounds(b.Shapes[layout.modules[m].def]);
-                var c = inst.transform.TransformPoint(lb.center);
-                if (Mathf.Abs(inst.transform.position.y - Player.position.y) > 2.5f) continue;
-                float d = Mathf.Max(0f, RoomArea.Flat(c - Player.position).magnitude - lb.size.z * 0.5f);   // al extremo más cercano, más o menos
-                if (d > (pass == 0 ? windNear * 0.5f : windNear) || (pass < 2 && lb.size.z < 8f)) continue;
-                cands.Add(m);
-                if (d < bestD) { bestD = d; best = m; }
-            }
-        if (cands.Count == 0) return false;
-        int pick = nearest ? best : cands[_windRng.Range(cands.Count)];
-        var t = b.Instances[pick].transform;
-        var bounds = WallSpots.LocalBounds(b.Shapes[layout.modules[pick].def]);
-        var center = t.TransformPoint(bounds.center);
-        center.y = t.position.y;
-        float len = bounds.size.z;
-        var dir = t.forward * (_windRng.Range(2) == 0 ? 1f : -1f);
-        // Una reja bajada (sala trampa, guillotina) lo corta: no se cuela en una sala cerrada (playtest 3).
-        float before = WindReach(center, -dir, len * 0.5f + 4f), after = WindReach(center, dir, len * 0.5f + 4f);
-        WindGust.Launch(center - dir * before, dir, before + after, _root);
-        PlaytestLog.Write("VIENTO", $"Ráfaga por el pasillo {pick} ({len:0} m), a {RoomArea.Flat(center - Player.position).magnitude:0} m del jugador.");
+        WindVent best = null;
+        float d = float.PositiveInfinity;
+        foreach (var v in Vents)
+        {
+            if (v == null || Player == null) continue;
+            float k = v.DistanceTo(Player.position);
+            if (k < d) { d = k; best = v; }
+        }
+        if (best == null) return false;
+        best.Force();
         return true;
+    }
+
+    /// <summary>
+    /// Respiraderos rotos: en la pared de una sala que queda justo enfrente de un pasillo (sin puerta usada en ese lado), para que
+    /// el viento cruce la sala y siga por él. Fijos: siempre salen del mismo sitio y en la misma dirección.
+    /// </summary>
+    void PlaceVents(MapBuilder b, HashSet<int> used, PcgRandom rng)
+    {
+        var layout = b.CurrentLayout;
+        var fires = b.MapRoot.GetComponentsInChildren<WallTorch>();
+        var fountains = b.MapRoot.GetComponentsInChildren<WaterFountain>();
+        var order = new List<int>(_corridors);
+        for (int i = order.Count - 1; i > 0; i--) { int k = rng.Range(i + 1); (order[i], order[k]) = (order[k], order[i]); }
+        foreach (int m in order)
+        {
+            if (Vents.Count >= windVents) break;
+            var t = b.Instances[m].transform;
+            var lb = WallSpots.LocalBounds(b.Shapes[layout.modules[m].def]);
+            if (lb.size.z < 6f) continue;
+            var center = t.TransformPoint(lb.center);
+            center.y = t.position.y;
+            int side = rng.Range(2);
+            for (int e = 0; e < 2; e++)
+            {
+                var dir = t.forward * ((side + e) % 2 == 0 ? 1f : -1f);   // hacia donde sopla
+                float back = WindReach(center, -dir, lb.size.z * 0.5f + 14f, out var wall);
+                if (wall == null || wall.attachedRigidbody != null || back < lb.size.z * 0.5f + 3f) continue;
+                var at = center - dir * back;
+                int room = b.ModuleIndexAt(at + dir * 0.6f + Vector3.up * 0.3f);
+                if (room < 0 || used.Contains(room) || !b.Shapes[layout.modules[room].def].def.HasTag("Room") || wall.GetComponentInParent<SealedDoor>() != null) continue;
+                bool free = true;
+                foreach (var v in Vents) if (RoomArea.Flat(v.transform.position - at).magnitude < 14f && Mathf.Abs(v.transform.position.y - at.y) < 2f) free = false;
+                foreach (var f in fires) if (f != null && (f.transform.position - at - Vector3.up * 1.7f).magnitude < 1.6f) free = false;
+                foreach (var f in fountains) if (f != null && (f.transform.position - at).magnitude < 3f) free = false;
+                if (!free || Physics.CheckBox(at + dir * 0.35f + Vector3.up * 1.9f, new Vector3(0.95f, 0.6f, 0.28f), Quaternion.LookRotation(dir), ~0, QueryTriggerInteraction.Ignore)) continue;
+                float ahead = WindReach(center, dir, lb.size.z * 0.5f + 4f, out _);
+                float period = windPeriod.x + rng.Range(Mathf.Max(1, Mathf.RoundToInt(windPeriod.y - windPeriod.x)));
+                var vent = WindVent.Create(at, center.y, dir, back + ahead, m, period, 8f + rng.Range(12), this, _root);
+                vent.near = windNear;
+                Vents.Add(vent);
+                _summary += $"respiradero en {room} hacia el pasillo {m} (cada {period:0} s), ";
+                break;
+            }
+        }
+        if (Vents.Count < windVents) Skipped.Add($"solo {Vents.Count} de {windVents} respiraderos (hace falta una pared entera enfrente de un pasillo)");
     }
 
     static readonly RaycastHit[] WindHits = new RaycastHit[32];
 
     /// <summary>Hasta dónde llega el viento desde el centro del pasillo: para en paredes y rejas; no en puertas batientes, objetos, monstruos ni jugadores.</summary>
-    static float WindReach(Vector3 center, Vector3 dir, float max)
+    static float WindReach(Vector3 center, Vector3 dir, float max, out Collider wall)
     {
+        wall = null;
         int n = Physics.RaycastNonAlloc(center + Vector3.up * 1.5f, dir, WindHits, max, ~0, QueryTriggerInteraction.Ignore);
         float best = max;
         for (int i = 0; i < n; i++)
@@ -873,7 +900,9 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
             var c = WindHits[i].collider;
             var rb = c.attachedRigidbody;
             if ((rb != null && !rb.isKinematic) || c is CharacterController || c.GetComponentInParent<SwingDoor>() != null || c.GetComponentInParent<MonsterAI>() != null) continue;
-            best = Mathf.Min(best, WindHits[i].distance);
+            if (WindHits[i].distance >= best) continue;
+            best = WindHits[i].distance;
+            wall = c;
         }
         return best;
     }

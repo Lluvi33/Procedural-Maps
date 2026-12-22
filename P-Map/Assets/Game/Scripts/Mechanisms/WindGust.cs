@@ -8,7 +8,7 @@ using UnityEngine;
 /// - apaga lo que arde: antorchas de pared, braseros, lámparas, antorchas tiradas... y la tuya, salvo si vas agachado;
 /// - empuja las puertas batientes (se abren de golpe en su sentido), lo ligero suelto y un poco a los jugadores.
 /// Aviso: suena el viento y, ~1,5 s antes de llegar, el fuego de delante echa chispas en su dirección y se levanta polvo.
-/// La lanza <see cref="DungeonEvents"/> de vez en cuando en un pasillo cercano al jugador.
+/// La lanza siempre un respiradero roto, desde su sitio y en su dirección (<see cref="WindVent"/>).
 /// </summary>
 public class WindGust : MonoBehaviour
 {

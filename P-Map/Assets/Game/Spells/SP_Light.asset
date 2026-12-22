@@ -16,7 +16,7 @@ MonoBehaviour:
   color: {r: 0.8, g: 0.9, b: 1, a: 1}
   cooldown: 1
   duration: 30
-  intensity: 3
-  range: 7
+  intensity: 5
+  range: 16
   lightColor: {r: 0.75, g: 0.85, b: 1, a: 1}
   orbMaterial: {fileID: 2100000, guid: 56a42575816aafd4d8e4e05813bec58d, type: 2}

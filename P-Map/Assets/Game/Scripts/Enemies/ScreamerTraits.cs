@@ -39,7 +39,7 @@ public class ScreamerTraits : MonoBehaviour
         if (mouth != null) m.GetComponent<MeshRenderer>().sharedMaterial = mouth;
         m.name = "ScreamMouth";
         m.transform.SetParent(ai.transform, false);
-        m.transform.localPosition = new Vector3(0f, ai.eyeHeight - 0.3f, 0.42f);
+        m.transform.localPosition = new Vector3(0f, 1.45f, 0.44f)   /* la boca de MonsterLook */;
         m.transform.localScale = Vector3.zero;
         s._mouth = m.transform;
     }
@@ -70,7 +70,7 @@ public class ScreamerTraits : MonoBehaviour
             if (d.sqrMagnitude > 0.01f) transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(d), 360f * Time.deltaTime);
         }
         float open = t < windup ? t / windup : t < windup + hold ? 1f : 1f - (t - windup - hold) / 0.3f;
-        if (_mouth != null) _mouth.localScale = Vector3.one * 0.38f * Mathf.Clamp01(open);
+        if (_mouth != null) _mouth.localScale = new Vector3(0.42f, 0.75f, 0.3f) * Mathf.Clamp01(open);
         if (!_screamed && t >= windup) { _screamed = true; Scream(); }
         if (t >= windup + hold + 0.3f)
         {

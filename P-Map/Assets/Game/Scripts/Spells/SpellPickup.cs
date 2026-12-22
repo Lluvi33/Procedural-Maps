@@ -27,6 +27,7 @@ public class SpellPickup : MonoBehaviour, IPickup, IInteractHint
     }
 
     void Awake() => ImpactNoise.Ensure(gameObject);
+    void Start() => Matter.Apply(gameObject, BurnableWood.Kind.Item);   // papel: arde
 
     public void Interact(Interactor who) => GiveTo(who.GetComponent<SpellBar>());
 

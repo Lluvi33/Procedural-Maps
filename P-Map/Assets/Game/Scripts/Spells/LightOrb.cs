@@ -11,6 +11,8 @@ public class LightOrb : MonoBehaviour
     Transform _eye;
     Light _light;
     float _end, _intensity, _duration;
+    /// <summary>1 = a tope, 0 = apagándose (la luz de la sala, RoomGlow).</summary>
+    public float Level { get; private set; } = 1f;
 
     public static LightOrb Spawn(LightSpell spell, SpellCaster caster)
     {
@@ -52,5 +54,6 @@ public class LightOrb : MonoBehaviour
         float left = _end - Time.time;
         float k = left > 3f ? 1f : (Mathf.PerlinNoise(Time.time * 12f, 0f) > 0.4f ? left / 3f : 0.1f);   // parpadea al acabar
         _light.intensity = _intensity * k;
+        Level = Mathf.Clamp01(left / 3f);
     }
 }

@@ -27,8 +27,9 @@ public class ExplosionFx : MonoBehaviour
         fx._light = go.AddComponent<Light>();
         fx._light.type = LightType.Point;
         fx._light.color = lightColor;
-        fx._light.range = radius * 3f;
-        fx._intensity = 12f;
+        fx._light.range = radius * 5f;
+        fx._intensity = 30f;
+        fx._light.shadows = LightShadows.Soft;
         fx._light.intensity = fx._intensity;
         return fx;
     }

@@ -24,6 +24,8 @@ public class TorchFlame : MonoBehaviour
     [Tooltip("Luz máxima sobre la superficie más cercana (intensidad / distancia²). Si se pasa, la llama baja: " +
              "pegada a una pared se ve naranja en vez de blanca. 0 = sin límite.")]
     public float maxSurfaceLight = 0f;
+    [Tooltip("Lo más que puede bajar por ese tope (0 = hasta apagarse).")]
+    [Range(0f, 1f)] public float minDim = 0.35f;
 
     [Header("Fuego de partículas")]
     [Tooltip("Fuego de partículas (paquete Vefects), en vez de la malla: se queda en la llama, siempre derecho " +
@@ -148,7 +150,7 @@ public class TorchFlame : MonoBehaviour
         {
             float reach = Mathf.Sqrt(baseIntensity / maxSurfaceLight);
             if (Nearest(home + _target, reach, own, holder, out float dl, out _))
-                _dimTarget = Mathf.Clamp01(maxSurfaceLight * dl * dl / baseIntensity);
+                _dimTarget = Mathf.Clamp(maxSurfaceLight * dl * dl / baseIntensity, minDim, 1f);
         }
     }
 

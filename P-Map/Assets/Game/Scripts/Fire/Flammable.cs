@@ -61,6 +61,20 @@ public class Flammable : MonoBehaviour
     /// <summary>Colliders de esta jerarquía no tapan la línea de visión del fuego (p. ej. el jugador que la lleva).</summary>
     [NonSerialized] public Transform lineOfSightIgnore;
 
+    // ---- objetos con volumen (muebles, objetos): el contacto se mide a su caja, no al centro
+    [NonSerialized] public Transform contactSpace;
+    [NonSerialized] public Bounds contactBox;
+    /// <summary>Fuegos que ya tenía al lado al colocarlo: no lo prenden mientras siga ahí.</summary>
+    [NonSerialized] public List<Flammable> harmless;
+
+    /// <summary>El punto de este objeto más cercano a 'from'.</summary>
+    public Vector3 ContactPoint(Vector3 from) => contactSpace == null ? FirePosition :
+        contactSpace.TransformPoint(contactBox.ClosestPoint(contactSpace.InverseTransformPoint(from)));
+
+    /// <summary>Distancia de un fuego (disco de radio 'ra' en 'from') a este objeto.</summary>
+    public float GapTo(Vector3 from, float ra) =>
+        contactSpace == null ? FireSystem.Gap(from, ra, FirePosition, catchRadius) : FireSystem.Gap(from, ra, ContactPoint(from), 0f);
+
     int _exposedFrame = -1;
 
     float _wetUntil;

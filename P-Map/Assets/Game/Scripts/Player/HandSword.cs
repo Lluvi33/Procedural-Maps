@@ -73,6 +73,7 @@ public class HandSword : MonoBehaviour
     }
 
     SpellBar _bar;
+    bool _shown = true;
     float _away;   // 0 en la mano, 1 bajada (pergamino elegido en la barra)
 
     void Update()
@@ -95,6 +96,8 @@ public class HandSword : MonoBehaviour
         _t = 0f;
         _hit = false;
         _ready = cooldown;
+        if (_fpc == null) _fpc = GetComponentInParent<FirstPersonController>();
+        if (_fpc != null && Application.isPlaying) _fpc.Kick(0.6f, -0.8f);   // la cabeza acompaña la preparación
         return true;
     }
 
@@ -108,25 +111,79 @@ public class HandSword : MonoBehaviour
         {
             _hit = true;
             LastHits = Strike();
+            // Barrido: la cabeza va con el golpe; si da en algo, se nota el impacto.
+            if (_fpc != null && Application.isPlaying)
+            {
+                if (LastHits > 0) { _fpc.Kick(-1.2f, 2.2f); _fpc.Shake(0.18f); }
+                else _fpc.Kick(-0.4f, 1.4f);
+            }
             HitDone?.Invoke(this, LastHits);
         }
         if (_t >= swingTime) _t = -1f;
         Pose(_t < 0f ? 0f : _t / swingTime);
     }
 
-    /// <summary>Mano: preparación rápida, barrido de izquierda a derecha y vuelta.</summary>
+    /// <summary>
+    /// Mano (rehecho el 2026-12-18 para que no se vea "ortopédico"): se recoge hacia atrás y arriba frenando (anticipación),
+    /// barre de izquierda a derecha acelerando (lo más rápido justo al golpear), se pasa un poco del final y vuelve a
+    /// reposo con un pequeño asentamiento. Encima, el vaivén de las manos (<see cref="ViewSway"/>).
+    /// </summary>
     void Pose(float k)
     {
         Quaternion rest = Quaternion.Euler(restEuler), wind = Quaternion.Euler(windEuler), end = Quaternion.Euler(endEuler);
+        Quaternion over = Quaternion.Euler(endEuler + new Vector3(8f, 0f, -14f));
         float w = hitTime / swingTime;
-        Quaternion r = k <= 0f ? rest
-            : k < w * 0.6f ? Quaternion.Slerp(rest, wind, k / (w * 0.6f))
-            : k < w * 1.6f ? Quaternion.Slerp(wind, end, (k - w * 0.6f) / w)
-            : Quaternion.Slerp(end, rest, Mathf.SmoothStep(0f, 1f, (k - w * 1.6f) / (1f - w * 1.6f)));
-        transform.localRotation = r;
-        transform.localPosition = restPosition + new Vector3(0.12f, 0.05f, 0.12f) * Mathf.Sin(Mathf.Clamp01(k) * Mathf.PI)
-                                  + new Vector3(-0.05f, -0.45f, -0.15f) * Mathf.SmoothStep(0f, 1f, _away);
+        float a = w * 0.6f, b = w * 1.55f, c = Mathf.Min(0.8f, b + 0.12f);
+        Quaternion r;
+        Vector3 offset;
+        Vector3 windPos = new Vector3(-0.07f, 0.11f, -0.07f), endPos = new Vector3(0.30f, -0.10f, 0.12f), overPos = new Vector3(0.34f, -0.14f, 0.08f);
+        if (k <= 0f) { r = rest; offset = Vector3.zero; }
+        else if (k < a)
+        {
+            float t = EaseOut(k / a);
+            r = Quaternion.Slerp(rest, wind, t);
+            offset = Vector3.Lerp(Vector3.zero, windPos, t);
+        }
+        else if (k < b)
+        {
+            float t = EaseInOutCubic((k - a) / (b - a));
+            r = Quaternion.Slerp(wind, end, t);
+            // Arco: pasa por delante (z) a mitad del barrido.
+            offset = Vector3.Lerp(windPos, endPos, t) + new Vector3(0f, 0.03f, 0.10f) * Mathf.Sin(t * Mathf.PI);
+        }
+        else if (k < c)
+        {
+            float t = EaseOut((k - b) / (c - b));
+            r = Quaternion.Slerp(end, over, t);
+            offset = Vector3.Lerp(endPos, overPos, t);
+        }
+        else
+        {
+            float t = Mathf.Clamp01((k - c) / (1f - c));
+            float e = EaseInOutCubic(t);
+            float settle = Mathf.Sin(t * Mathf.PI * 2f) * (1f - t) * 0.06f;   // se pasa un poco al volver y se asienta
+            r = Quaternion.SlerpUnclamped(over, rest, e + settle);
+            offset = Vector3.LerpUnclamped(overPos, Vector3.zero, e + settle);
+        }
+        Vector3 swayPos = Vector3.zero;
+        Quaternion swayRot = Quaternion.identity;
+        if (_sway == null && Application.isPlaying) _sway = ViewSway.For(transform);
+        if (_sway != null && Application.isPlaying) { _sway.Get(-1, IsSwinging ? 0.35f : 1f, out swayPos, out swayRot); }
+        float away = Mathf.SmoothStep(0f, 1f, _away);
+        transform.localRotation = swayRot * r;
+        transform.localPosition = restPosition + offset + swayPos + new Vector3(-0.05f, -0.6f, -0.15f) * away;
+        // Del todo bajada no se dibuja (asomaba por debajo del pergamino).
+        bool show = _away < 0.99f;
+        if (show == _shown) return;
+        _shown = show;
+        foreach (var mr in GetComponentsInChildren<MeshRenderer>(true)) mr.enabled = show;
     }
+
+    static float EaseOut(float t) { t = Mathf.Clamp01(t); return 1f - (1f - t) * (1f - t) * (1f - t); }
+    static float EaseInOutCubic(float t) { t = Mathf.Clamp01(t); return t < 0.5f ? 4f * t * t * t : 1f - Mathf.Pow(-2f * t + 2f, 3f) / 2f; }
+
+    ViewSway _sway;
+    FirstPersonController _fpc;
 
     /// <summary>Golpea todo lo que hay en el arco delante de los ojos, una vez por objeto. Devuelve cuántos.</summary>
     public int Strike()

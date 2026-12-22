@@ -56,7 +56,7 @@ public class PlayerNoise : MonoBehaviour
     void Update()
     {
         if (_fpc.IsDead) return;
-        Tick(Time.deltaTime, _fpc.Velocity, _cc.isGrounded, _fpc.IsCrouching);
+        Tick(Time.deltaTime, _fpc.Velocity, _cc.isGrounded, _fpc.IsCrouching && !_fpc.IsSliding);   // deslizarse suena como correr
     }
 
     /// <summary>Pasos y caídas durante 'dt' (público para los tests).</summary>

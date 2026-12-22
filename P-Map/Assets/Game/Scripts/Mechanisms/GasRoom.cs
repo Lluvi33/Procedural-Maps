@@ -2,7 +2,7 @@ using ProcGen;
 using UnityEngine;
 
 /// <summary>
-/// Sala con gas (2026-12-22). El gas sale de una fuga en una pared (<see cref="Leak"/>) y es más denso cuanto más cerca. Va por
+/// Sala con gas (2026-12-22). El gas sale de la tubería rajada de un lanzallamas viejo (<see cref="OldTrap"/>, <see cref="Leak"/>) y es más denso cuanto más cerca. Va por
 /// proximidad, no por tiempo (petición: "te vas acercando y lo vas notando progresivamente en la antorcha hasta que es demasiado
 /// tarde: pasas de una distancia donde ya hace conexión con el resto del gas y explota"):
 /// - desde <see cref="Outer"/> m (se nota ya llegando a la puerta) tu antorcha brilla cada vez más (<see cref="Closeness"/> 0 → 1);
@@ -37,7 +37,7 @@ public class GasRoom : MonoBehaviour
     float _nextMote, _nextCrackle;
     TorchLighting _torch;
 
-    public static GasRoom Create(RoomArea room, PcgRandom rng, Material dark, Transform parent)
+    public static GasRoom Create(RoomArea room, PcgRandom rng, DungeonEvents ev, Transform parent)
     {
         var go = new GameObject($"GasRoom_{room.module}");
         go.transform.SetParent(parent, true);
@@ -62,14 +62,7 @@ public class GasRoom : MonoBehaviour
         g.Leak = leak;
         g.Core = Mathf.Clamp(far - 1.2f, 1.2f, 2.2f);
         g.Outer = Mathf.Max(far + 2.5f, g.Core + 3.5f);
-        if (normal != Vector3.zero)
-            for (int i = 0; i < 3; i++)
-            {
-                // Grieta oscura en la pared, a ras de suelo.
-                var c = Prims.Part(go.transform, PrimitiveType.Cube, Vector3.zero, new Vector3(0.03f, 0.35f - i * 0.07f, 0.01f), dark, false, default, false);
-                c.transform.SetPositionAndRotation(leak - normal * 0.395f + Vector3.Cross(Vector3.up, normal) * (i - 1) * 0.07f + Vector3.up * (0.22f + i * 0.09f),
-                                                   Quaternion.LookRotation(normal) * Quaternion.Euler(0f, 0f, i * 34f - 25f));
-            }
+        if (normal != Vector3.zero) g.OldTrap(leak - normal * 0.4f, normal, ev);
         // Reserva el sitio mientras se colocan los muebles (después, este mismo fotograma): que ninguno tape la fuga. Se quita en Start.
         g._reserve = go.AddComponent<BoxCollider>();
         g._reserve.center = go.transform.InverseTransformPoint(leak + Vector3.up * 0.8f);
@@ -87,6 +80,50 @@ public class GasRoom : MonoBehaviour
         PlaytestLog.Write("GAS", $"Sala con gas en el módulo {room.module}: fuga en {leak:F1}, a {far:0.0} m de la puerta más cercana. Se nota a {g.Outer:0.0} m y explota a {g.Core:0.0} m ({off} fuego(s) del mapa apagado(s)).");
         return g;
     }
+
+    /// <summary>
+    /// De dónde sale el gas (2026-12-22, el usuario: "la fuga puede ser de trampas antiguas averiadas"): un lanzallamas viejo. La
+    /// tubería baja del techo, está rajada a la altura de la rodilla y por ahí se escapa; la boquilla cuelga, la placa que lo
+    /// disparaba está hundida y rota, y quedan el hollín y los huesos del último que la pisó.
+    /// </summary>
+    void OldTrap(Vector3 wall, Vector3 normal, DungeonEvents ev)
+    {
+        var t = new GameObject("BrokenFireTrap").transform;
+        t.SetParent(transform, true);
+        t.SetPositionAndRotation(wall, Quaternion.LookRotation(normal));
+        var iron = ev.ironMaterial;
+        var rust = RoomArea.Tint(iron, new Color(0.34f, 0.17f, 0.08f));
+        var soot = RoomArea.Tint(ev.stoneMaterial, new Color(0.07f, 0.065f, 0.06f));
+        // Hollín: abanico en la pared y mancha en el suelo.
+        Prims.Part(t, PrimitiveType.Cylinder, new Vector3(0f, 1.15f, 0.006f), new Vector3(1.1f, 0.005f, 1.5f), soot, false, new Vector3(90f, 0f, 0f), false);
+        Prims.Part(t, PrimitiveType.Cylinder, new Vector3(0f, 0.006f, 1.1f), new Vector3(1.2f, 0.005f, 1.9f), soot, false, default, false);
+        // Tubería desde el techo, con abrazaderas; el último tramo, partido y torcido.
+        Prims.Part(t, PrimitiveType.Cylinder, new Vector3(-0.35f, 2.7f, 0.09f), new Vector3(0.13f, 1.9f, 0.13f), rust);
+        for (int i = 0; i < 3; i++)
+            Prims.Part(t, PrimitiveType.Cube, new Vector3(-0.35f, 1.3f + i * 1.3f, 0.07f), new Vector3(0.26f, 0.07f, 0.17f), iron);
+        Prims.Part(t, PrimitiveType.Cylinder, new Vector3(-0.29f, 0.38f, 0.13f), new Vector3(0.13f, 0.32f, 0.13f), rust, false, new Vector3(-9f, 0f, 11f));
+        Prims.Part(t, PrimitiveType.Cube, new Vector3(-0.34f, 0.75f, 0.12f), new Vector3(0.09f, 0.14f, 0.09f), ev.darkMaterial, false, new Vector3(0f, 30f, 20f), false);   // la raja
+        // Boquilla: su placa en la pared, y ella colgando de un tornillo.
+        Prims.Part(t, PrimitiveType.Cube, new Vector3(0.1f, 0.95f, 0.03f), new Vector3(0.42f, 0.42f, 0.05f), rust, false, new Vector3(0f, 0f, 14f));
+        Prims.Part(t, PrimitiveType.Cylinder, new Vector3(0.12f, 0.86f, 0.16f), new Vector3(0.2f, 0.14f, 0.2f), iron, false, new Vector3(140f, 0f, 12f));
+        Prims.Part(t, PrimitiveType.Cylinder, new Vector3(-0.12f, 0.98f, 0.1f), new Vector3(0.07f, 0.2f, 0.07f), rust, false, new Vector3(0f, 0f, 78f));
+        // La placa de presión, partida en dos y hundida, y los huesos del que la pisó.
+        Prims.Part(t, PrimitiveType.Cube, new Vector3(-0.26f, 0.02f, 1.25f), new Vector3(0.48f, 0.05f, 0.9f), ev.stoneMaterial, false, new Vector3(3f, 0f, -5f));
+        Prims.Part(t, PrimitiveType.Cube, new Vector3(0.27f, 0.025f, 1.28f), new Vector3(0.5f, 0.05f, 0.88f), ev.stoneMaterial, false, new Vector3(-4f, 7f, 6f));
+        var bone = ev.boneMaterial;
+        Prims.Part(t, PrimitiveType.Sphere, new Vector3(0.72f, 0.1f, 1.5f), new Vector3(0.2f, 0.19f, 0.24f), bone);
+        for (int i = 0; i < 5; i++)
+            Prims.Part(t, PrimitiveType.Capsule, new Vector3(0.45f + (i % 3) * 0.16f, 0.035f, 1.75f + i * 0.1f), new Vector3(0.05f, 0.17f, 0.05f), bone, false, new Vector3(90f, i * 47f, 0f));
+        // Se oye escapar.
+        var hiss = SoundFX.Loop(SoundFX.WaterRush, t, new Vector3(-0.34f, 0.75f, 0.15f), 0.16f, 9f);
+        if (hiss != null) hiss.pitch = 2.3f;
+        _split = t.TransformPoint(new Vector3(-0.32f, 0.75f, 0.2f));
+        _hiss = hiss;
+        _out = normal;
+    }
+
+    Vector3 _split, _out;
+    AudioSource _hiss;
 
     /// <summary>
     /// Metros de 'p' a la fuga: en línea recta dentro de la sala y, desde fuera, pasando por la puerta (el gas no atraviesa paredes).
@@ -123,7 +160,9 @@ public class GasRoom : MonoBehaviour
         foreach (var bolt in Firebolt.All)
             if (bolt != null && DistanceToLeak(bolt.transform.position) <= Core + 0.8f) { Explode("una bola de fuego"); return; }
 
-        // Motas de gas: casi todas junto a la fuga.
+        // El chorro que sale por la raja de la tubería, y las motas sueltas alrededor.
+        if (_out != Vector3.zero && Random.value < 14f * Time.deltaTime)
+            Motes.Emit(_split, _out * Random.Range(0.7f, 1.3f) + Random.insideUnitSphere * 0.25f + Vector3.up * 0.15f, 1.3f, 0.03f, Motes.gasMaterial);
         if (Time.time >= _nextMote)
         {
             _nextMote = Time.time + 0.3f;
@@ -184,6 +223,7 @@ public class GasRoom : MonoBehaviour
     {
         if (Spent) return;
         Spent = true;
+        if (_hiss != null) _hiss.Stop();
         Cause = cause;
         if (_torch != null) _torch.intensityMultiplier = 1f;
         // Desde la fuga hasta el último rincón de la sala.

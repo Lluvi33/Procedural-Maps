@@ -112720,8 +112720,8 @@ Light:
   serializedVersion: 12
   m_Type: 2
   m_Color: {r: 1, g: 0.62, b: 0.3, a: 1}
-  m_Intensity: 4
-  m_Range: 10
+  m_Intensity: 5
+  m_Range: 16
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208
   m_CookieSize2D: {x: 0.5, y: 0.5}
@@ -112817,13 +112817,14 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::TorchFlame
   flameLight: {fileID: 8966781456240347880}
   flameMesh: {fileID: 2548161725042953837}
-  baseIntensity: 4
+  baseIntensity: 5
   flicker: 0.3
   flickerSpeed: 8
   growTime: 0.5
   minSurfaceDistance: 0.6
   maxOffset: 0.7
   maxSurfaceLight: 0
+  minDim: 0.35
   fx: {fileID: 0}
 --- !u!1 &6240532125773788704
 GameObject:

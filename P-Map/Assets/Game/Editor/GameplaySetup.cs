@@ -30,7 +30,7 @@ public static class GameplaySetup
     /// <summary>La lámpara mide 5,4 m de alto con su cadena: a 0,6 queda el aro a ~2,8 m del suelo en salas de 4,6.</summary>
     public const float ChandelierScale = 0.6f;
     /// <summary>Luz de la lámpara: intensidad, alcance (2026-12-16 tarde: 4/10, antes 5,5/16: iluminaba toda la sala).</summary>
-    public static readonly Vector2 ChandelierLight = new Vector2(4f, 10f);
+    public static readonly Vector2 ChandelierLight = new Vector2(5f, 16f);
 
     static GameplaySetup()
     {
@@ -168,10 +168,10 @@ public static class GameplaySetup
     {
         var imp = AssetImporter.GetAtPath(GolemFbx) as ModelImporter;
         if (imp == null) { Debug.LogWarning("[Setup] No está " + GolemFbx + ": no hay golem."); return; }
-        // Materiales propios: cuerpo de piedra oscura, contorno negro (malla invertida: se dibuja por dentro) y ojos que brillan.
+        // Materiales propios: cuerpo de piedra oscura, contorno negro (la malla del FBX ya viene del revés: caras normales, _Cull 2; con 1 tapaba el cuerpo entero de negro) y ojos que brillan.
         var body = Mat("M_GolemBody", new Color(0.24f, 0.22f, 0.2f), 0.1f);
         var outline = Mat("M_GolemOutline", new Color(0.02f, 0.02f, 0.02f), 0f);
-        if (outline.HasProperty("_Cull") && outline.GetFloat("_Cull") != 1f) { outline.SetFloat("_Cull", 1f); EditorUtility.SetDirty(outline); }
+        if (outline.HasProperty("_Cull") && outline.GetFloat("_Cull") != 2f) { outline.SetFloat("_Cull", 2f); EditorUtility.SetDirty(outline); }
         var eyes = Mat("M_GolemEyes", new Color(1f, 0.8f, 0.55f), 0.5f);
         TorchSetup.Glow(eyes, new Color(1.6f, 0.8f, 0.3f));
         AssetDatabase.SaveAssets();

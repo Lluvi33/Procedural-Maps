@@ -15,7 +15,7 @@ public class LightningBeam : MonoBehaviour
     Vector3 _endPoint;
     readonly Vector3[] _pts = new Vector3[Points];
     readonly Dictionary<string, float> _damage = new Dictionary<string, float>();
-    int _ignited, _water;
+    int _ignited, _water, _metal;
     float _waterTick;
     static readonly RaycastHit[] Hits = new RaycastHit[32];
 
@@ -43,9 +43,9 @@ public class LightningBeam : MonoBehaviour
         b._light = lg.AddComponent<Light>();
         b._light.type = LightType.Point;
         b._light.color = spell.beamColor;
-        b._light.range = 4f;
+        b._light.range = 11f;
         b._light.intensity = 4f;
-        b._light.shadows = LightShadows.None;
+        b._light.shadows = LightShadows.Soft;
         PlaytestLog.Write("PERGAMINO", $"Rayo: {spell.duration:0} s, {spell.damagePerSecond:0} de daño/s, {spell.range:0} m.");
         return b;
     }
@@ -67,6 +67,8 @@ public class LightningBeam : MonoBehaviour
             hitCol = null;   // no sigue hasta lo que haya detrás: el daño lo hace el agua
             if (pulse && _water++ % 2 == 0) SoundFX.Play(SoundFX.Crackle, _endPoint, 0.8f, 1.4f, 20f);
         }
+        else if (pulse && Electric.ThroughMetal(hitCol, _spell.damagePerSecond * _waterTick, _owner != null ? _owner.gameObject : gameObject, _spell.beamMaterial) && _metal++ % 2 == 0)
+            SoundFX.Play(SoundFX.Crackle, _endPoint, 0.8f, 1.7f, 20f);
         if (pulse) _waterTick = 0f;
 
         // Daño, empuje, fuego y ruido.
@@ -78,7 +80,8 @@ public class LightningBeam : MonoBehaviour
             var h = hitCol.GetComponentInParent<Health>();
             var src = _owner != null ? _owner.gameObject : gameObject;
             var mon = hitCol.GetComponentInParent<MonsterAI>();
-            bool wet = mon != null && mon.IsWet;   // mojado (chorro, cántaro): conduce mejor
+            // Mojado (chorro, cántaro) o de metal (el Sentinel): conduce mejor.
+            bool wet = mon != null && (mon.IsWet || Matter.Get(Matter.Of(mon.gameObject)).conducts);
             if (wet) mon.Stun(Electric.StunTime);
             var info = new DamageInfo(_spell.damagePerSecond * k * (wet ? 1.5f : 1f), DamageType.Magic, _endPoint, dir * _spell.pushPerSecond * k, src);
             Hazards.Hit(hitCol, info);
@@ -119,7 +122,7 @@ public class LightningBeam : MonoBehaviour
         _line.SetPositions(_pts);
         _line.widthMultiplier = 0.04f + 0.04f * Random.value;
         _light.transform.position = _endPoint - dir * 0.3f;
-        _light.intensity = 3f + Random.value * 2f;
+        _light.intensity = 6f + Random.value * 5f;
     }
 
     /// <summary>Primer collider que no es del lanzador ni un trigger. Devuelve null si no toca nada.</summary>

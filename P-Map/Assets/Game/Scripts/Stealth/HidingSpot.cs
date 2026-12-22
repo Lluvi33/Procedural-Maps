@@ -31,12 +31,13 @@ public class HidingSpot : MonoBehaviour
         s.label = label;
         s.zone = zone;
         s.concealment = concealment;
-        // Los monstruos lo rodean (sin recortar el NavMesh: no puede cerrar un paso).
+        // Los monstruos lo rodean. Recorta el NavMesh, como los demás obstáculos: sin recortar, la ruta pasaba por dentro y se
+        // quedaban empujando contra el mueble para siempre (playtest 7).
         var o = go.AddComponent<NavMeshObstacle>();
         o.shape = NavMeshObstacleShape.Box;
         o.center = Vector3.up * size.y * 0.5f;
         o.size = size;
-        o.carving = false;
+        o.carving = true;
         return s;
     }
 

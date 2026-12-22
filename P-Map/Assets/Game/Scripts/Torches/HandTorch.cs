@@ -22,8 +22,8 @@ public class HandTorch : MonoBehaviour
     public Vector3 restEuler = new Vector3(18f, 0f, 10f);
     public Vector3 raisedPosition = new Vector3(0.18f, -0.46f, 0.88f);
     public Vector3 raisedEuler = new Vector3(42f, 0f, 6f);
-    public float raiseSpeed = 6f;
-    public float bobAmount = 0.015f;
+    [Tooltip("Sin uso desde 2026-12-18 (ahora es un muelle).")] public float raiseSpeed = 6f;
+    [Tooltip("Sin uso desde 2026-12-18 (el vaivén lo da ViewSway).")] public float bobAmount = 0.015f;
 
     [Header("Lanzar y soltar")]
     public float throwSpeed = 9f;
@@ -44,9 +44,8 @@ public class HandTorch : MonoBehaviour
     TorchItem _owned;
     public TorchItem Owned => _owned;
     static readonly RaycastHit[] Hits = new RaycastHit[16];
-    float _raise;
-    Vector3 _lastPos;
-    bool _hasLastPos;
+    float _raise, _raiseVel;
+    ViewSway _sway;
     Health _health;
     PhysicsGrabber _grabber;
     MapBuilder _builder;
@@ -147,22 +146,23 @@ public class HandTorch : MonoBehaviour
         bool grabbing = _grabber != null && _grabber.Held != null;
         bool hold = input && !grabbing && mouse != null && mouse.rightButton.isPressed;
         RaiseHeld = hold;
-        _raise = Mathf.MoveTowards(_raise, hold ? 1f : 0f, Time.deltaTime * raiseSpeed);
-        float k = Mathf.SmoothStep(0f, 1f, _raise);
+        // Alzar y bajar con un muelle (sale rápido y frena al llegar, con un pequeño rebote; antes iba a velocidad fija).
+        const float k = 170f;
+        float damp = 2f * Mathf.Sqrt(k) * 0.7f;
+        float sdt = Mathf.Min(Time.deltaTime, 0.05f);   // muelle estable aunque un frame tarde
+        _raiseVel += ((hold ? 1f : 0f) - _raise) * k * sdt - damp * _raiseVel * sdt;
+        _raise = Mathf.Clamp(_raise + _raiseVel * sdt, -0.1f, 1.1f);
+        float kk = _raise;
 
-        // Balanceo suave al andar.
+        // Vaivén de la mano (pasos, mirar, correr, saltar): ViewSway.
         var parent = transform.parent;
-        float speed = 0f;
-        if (parent != null)
-        {
-            if (_hasLastPos) speed = (parent.position - _lastPos).magnitude / Mathf.Max(Time.deltaTime, 1e-4f);
-            _lastPos = parent.position;
-            _hasLastPos = true;
-        }
-        float bob = Mathf.Sin(Time.time * 9f) * bobAmount * Mathf.Clamp01(speed / 4f);
+        if (_sway == null) _sway = ViewSway.For(transform);
+        Vector3 swayPos = Vector3.zero;
+        Quaternion swayRot = Quaternion.identity;
+        if (_sway != null) { _sway.Get(1, 1f - 0.65f * Mathf.Clamp01(kk), out swayPos, out swayRot); }
 
-        transform.localPosition = Vector3.Lerp(restPosition, raisedPosition, k) + new Vector3(0f, bob, 0f);
-        transform.localRotation = Quaternion.Slerp(Quaternion.Euler(restEuler), Quaternion.Euler(raisedEuler), k);
+        transform.localPosition = Vector3.LerpUnclamped(restPosition, raisedPosition, kk) + swayPos;
+        transform.localRotation = swayRot * Quaternion.SlerpUnclamped(Quaternion.Euler(restEuler), Quaternion.Euler(raisedEuler), kk);
         AvoidWalls(parent);
     }
 

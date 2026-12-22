@@ -5,7 +5,8 @@ using UnityEngine;
 /// (encendida o no), al alzarla (clic derecho) contra lo que miras a ≤ 'reach' m (pared, suelo o techo) la antorcha
 /// lo toca y dibuja. Alzada al aire, solo se alza (para alumbrar).
 /// - La cabeza de la antorcha va al punto que se dibuja (solo visual).
-/// - No se dibuja en lo que se mueve (puertas, objetos sueltos): la marca se quedaría flotando.
+/// - No se dibuja en lo que se mueve (puertas, objetos sueltos): la marca se quedaría flotando. Si es de algo que arde
+///   (<see cref="BurnableWood"/>) o un inflamable, la antorcha lo toca igual y lo prende.
 /// - Una esquina, un escalón o un hueco empiezan otro trazo: la marca nunca cruza por el aire.
 /// - Ojo: encendida, la llama toca la superficie; dibujando en el suelo puede prender aceite o una mecha.
 /// Las marcas las guarda <see cref="TorchMarks"/> (el online, allí).
@@ -70,8 +71,20 @@ public class TorchMarker : MonoBehaviour
             _target = hit.point + hit.normal * tipGap;
             _hasTarget = true;
         }
-        else EndStroke();
+        else
+        {
+            EndStroke();
+            // Un mueble u objeto que arde: la antorcha alzada llega hasta él (sin pintar), y así prende.
+            if (pressed && CanDraw() && Interactor.Nearest(Eye.position, Eye.forward, reach, transform.root, out var obj) && Burnable(obj.collider))
+            {
+                _target = obj.point + obj.normal * tipGap;
+                _hasTarget = true;
+            }
+        }
     }
+
+    static bool Burnable(Collider c) =>
+        c.GetComponentInParent<BurnableWood>() != null || (c.attachedRigidbody != null && c.attachedRigidbody.GetComponentInChildren<Flammable>() != null);
 
     bool CanDraw()
     {

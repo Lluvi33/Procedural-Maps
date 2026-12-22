@@ -1,0 +1,40 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8248859461fdfad42ab1997958714608, type: 3}
+  m_Name: StealthSettings
+  m_EditorClassIdentifier: Assembly-CSharp::StealthSettings
+  standing:
+    range: 1
+    detectionTime: 1
+    proximity: 3.5
+  crouching:
+    range: 0.8
+    detectionTime: 2.5
+    proximity: 2
+  prone:
+    range: 0.6
+    detectionTime: 3.5
+    proximity: 1.4
+  hidden:
+    range: 0.4
+    detectionTime: 5
+    proximity: 0.8
+  darkness: 0.15
+  dim: 0.4
+  lit: 1
+  ownTorch: 1.3
+  behind: 0.6
+  slowestDetection: 20
+  suspicionAt: 0.25
+  investigateAt: 0.6
+  actionReveals: 1.5
+  showHud: 1

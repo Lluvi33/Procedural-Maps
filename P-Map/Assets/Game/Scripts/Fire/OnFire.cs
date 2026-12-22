@@ -17,6 +17,10 @@ public class OnFire : MonoBehaviour
     public static Func<GameObject, float, bool> ApplyRequest = (go, s) => { Apply(go, s); return true; };
     public static event Action<OnFire> Started;
     public static event Action<OnFire> Ended;
+    /// <summary>Todo lo que está en llamas ahora.</summary>
+    public static readonly System.Collections.Generic.List<OnFire> All = new System.Collections.Generic.List<OnFire>();
+    void OnEnable() { if (!All.Contains(this)) All.Add(this); }
+    void OnDisable() => All.Remove(this);
 
     [Tooltip("Daño de fuego por segundo a su Health (si tiene).")]
     public float damagePerSecond = 6f;

@@ -83,11 +83,13 @@ public static class VisibilitySetup
             foreach (var hand in root.GetComponentsInChildren<HandTorch>(true))
             {
                 var tl = hand.GetComponent<TorchLighting>();
-                if (tl != null && Mathf.Approximately(tl.ambientLighting, 0.06f))
+                if (tl != null && Mathf.Approximately(tl.torchIntensity, 4f) && Mathf.Approximately(tl.torchRange, 7f))
                 {
-                    tl.ambientLighting = 0.03f;   // 2026-12-16 tarde
+                    tl.torchIntensity = 6f;   // 2026-12-22
+                    tl.torchRange = 18f;
+                    if (tl.ambientLighting <= 0.06f) tl.ambientLighting = 0.018f;
                     EditorUtility.SetDirty(tl);
-                    notes.Add("luz ambiente 0,06 → 0,03");
+                    notes.Add("antorcha 4/7 → 6/18 y ambiente algo más oscuro");
                 }
                 if (tl != null) continue;
                 Undo.AddComponent<TorchLighting>(hand.gameObject);
@@ -132,10 +134,11 @@ public static class VisibilitySetup
         if (changed.Count > 0) { AssetDatabase.SaveAssets(); Debug.Log("[Visibilidad] Materiales oscuros: " + string.Join(", ", changed)); }
         StoneTextures();
         if (TorchSetup.LightsNeedUpgrade()) TorchSetup.UpgradeFlames();
-        // Lámpara: 5,5/16 → 4/10.
+        // Lámpara: 5,5/16 y 4/10 → la de ahora.
         var ch = AssetDatabase.LoadAssetAtPath<GameObject>(GameplaySetup.ChandelierPath);
         var tf = ch != null ? ch.GetComponentInChildren<TorchFlame>(true) : null;
-        if (tf != null && tf.flameLight != null && Mathf.Approximately(tf.baseIntensity, 5.5f) && Mathf.Approximately(tf.flameLight.range, 16f))
+        if (tf != null && tf.flameLight != null && ((Mathf.Approximately(tf.baseIntensity, 5.5f) && Mathf.Approximately(tf.flameLight.range, 16f)) ||
+                                                    (Mathf.Approximately(tf.baseIntensity, 4f) && Mathf.Approximately(tf.flameLight.range, 10f))))
         {
             var root = PrefabUtility.LoadPrefabContents(GameplaySetup.ChandelierPath);
             var f = root.GetComponentInChildren<TorchFlame>(true);
@@ -144,7 +147,7 @@ public static class VisibilitySetup
             f.flameLight.range = GameplaySetup.ChandelierLight.y;
             PrefabUtility.SaveAsPrefabAsset(root, GameplaySetup.ChandelierPath);
             PrefabUtility.UnloadPrefabContents(root);
-            Debug.Log("[Visibilidad] Lámpara: luz 5,5/16 → 4/10.");
+            Debug.Log("[Visibilidad] Lámpara: luz puesta al día.");
         }
     }
 

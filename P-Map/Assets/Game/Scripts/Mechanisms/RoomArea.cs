@@ -89,7 +89,7 @@ public class RoomArea
     public static Material Tint(Material src, Color c, float emission = 0f)
     {
         if (src == null) return null;
-        var m = new Material(src);
+        var m = new Material(src) { name = src.name };   // el nombre dice de qué es (Matter)
         if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
         if (m.HasProperty("_Color")) m.SetColor("_Color", c);
         if (m.HasProperty("_EmissionColor"))

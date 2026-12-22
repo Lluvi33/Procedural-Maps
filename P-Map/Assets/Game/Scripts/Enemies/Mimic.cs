@@ -42,7 +42,12 @@ public class Mimic : MonoBehaviour
     {
         _chest = GetComponent<LootChest>();
         _lid = _chest != null ? _chest.lid : null;
+        var h = GetComponent<Health>();   // un cofre normal aguanta golpes (Matter); este se despierta
+        if (h != null) h.Damaged += OnHitAsleep;
     }
+
+    void OnHitAsleep(Health h, DamageInfo d) { if (!IsAwake && this != null) Wake(); }
+    void OnDestroy() { var h = GetComponent<Health>(); if (h != null) h.Damaged -= OnHitAsleep; }
 
     void Update()
     {
@@ -68,6 +73,8 @@ public class Mimic : MonoBehaviour
     {
         if (IsAwake) return;
         IsAwake = true;
+        var wood = GetComponent<BurnableWood>();
+        if (wood != null) wood.ComeAlive();   // sigue siendo de madera: el fuego le hace daño
         var content = _chest != null ? _chest.Content : null;
         if (reward == null) reward = content;
         // Ya no es un cofre ni se agarra.

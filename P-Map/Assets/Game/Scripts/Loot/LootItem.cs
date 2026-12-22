@@ -45,6 +45,7 @@ public class LootItem : MonoBehaviour, IPickup
             h ^= h >> 13; h *= 0x5bd1e995; h ^= h >> 15;
             effect = ItemEffects.Roll(h, blessedChance, cursedChance);
         }
+        if (GetComponentInParent<Inventory>(true) == null) Matter.Apply(gameObject, BurnableWood.Kind.Item);   // el báculo es de madera: arde
         if (effect != ItemEffect.None) ItemEffects.AddGlow(this);
     }
 

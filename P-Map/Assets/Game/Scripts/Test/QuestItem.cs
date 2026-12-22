@@ -108,8 +108,8 @@ public class QuestItem : MonoBehaviour
                 break;
             default:   // Ánfora
                 Expedition.Part(t, PrimitiveType.Cylinder, new Vector3(0f, 0.04f, 0f), new Vector3(0.28f, 0.04f, 0.28f), stone);
-                Expedition.Part(t, PrimitiveType.Sphere, new Vector3(0f, 0.42f, 0f), new Vector3(0.52f, 0.7f, 0.52f), Tint(exp.woodMaterial, new Color(0.62f, 0.32f, 0.18f)));
-                Expedition.Part(t, PrimitiveType.Cylinder, new Vector3(0f, 0.85f, 0f), new Vector3(0.18f, 0.12f, 0.18f), Tint(exp.woodMaterial, new Color(0.62f, 0.32f, 0.18f)));
+                Expedition.Part(t, PrimitiveType.Sphere, new Vector3(0f, 0.42f, 0f), new Vector3(0.52f, 0.7f, 0.52f), Clay(exp.woodMaterial));
+                Expedition.Part(t, PrimitiveType.Cylinder, new Vector3(0f, 0.85f, 0f), new Vector3(0.18f, 0.12f, 0.18f), Clay(exp.woodMaterial));
                 Expedition.Part(t, PrimitiveType.Cylinder, new Vector3(0f, 0.99f, 0f), new Vector3(0.22f, 0.03f, 0.22f), gold);
                 Expedition.Part(t, PrimitiveType.Cylinder, new Vector3(0f, 0.45f, 0f), new Vector3(0.53f, 0.03f, 0.53f), gold);
                 break;
@@ -150,6 +150,7 @@ public class QuestItem : MonoBehaviour
         return q;
     }
 
+    static Material Clay(Material src) { var m = Tint(src, new Color(0.62f, 0.32f, 0.18f)); if (m != null) m.name = "M_Clay"; return m; }
     static Material Tint(Material src, Color c)
     {
         if (src == null) return null;

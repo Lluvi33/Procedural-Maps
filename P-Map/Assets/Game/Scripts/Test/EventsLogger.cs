@@ -278,7 +278,7 @@ public class EventsLogger : MonoBehaviour, IGeneratedOrder
     void Settings()
     {
         PlaytestLog.Write("AJUSTES", $"Salas: {_events.trapRooms.x}-{_events.trapRooms.y} trampa (separadas ≥ {_events.dangerSpacing} módulos), {_events.gasRooms} gas, altar {_events.altar}, biblioteca {_events.library} ({_events.libraryScrolls} pergaminos), " +
-                                     $"≥ {_events.minHops} saltos. Viento cada {_events.windEvery.x:0}-{_events.windEvery.y:0} s a ≤ {_events.windNear:0} m.");
+                                     $"≥ {_events.minHops} saltos. {_events.Vents.Count} respiradero(s): viento cada {_events.windPeriod.x:0}-{_events.windPeriod.y:0} s con el jugador a ≤ {_events.windNear:0} m.");
         if (_events.Traps.Count > 0)
         {
             var t = _events.Traps[0];

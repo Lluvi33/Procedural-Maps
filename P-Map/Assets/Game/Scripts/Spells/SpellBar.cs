@@ -56,7 +56,7 @@ public class SpellBar : MonoBehaviour
     Health _health;
     PhysicsGrabber _grabber;
     HandSword _sword;
-    GUIStyle _style, _countStyle;
+    GUIStyle _style, _countStyle, _nameStyle;
 
     void Awake()
     {
@@ -128,13 +128,16 @@ public class SpellBar : MonoBehaviour
         return true;
     }
 
-    /// <summary>Quita el montón vacío y corre los de la derecha. Si era el elegido, pasa al de su izquierda (o al arma).</summary>
+    /// <summary>
+    /// Quita el montón vacío y corre los de la derecha. Si era el elegido, vuelve a la espada (2026-12-22: antes quedaba elegido el
+    /// pergamino de al lado y el siguiente clic lo gastaba sin querer).
+    /// </summary>
     void RemoveSlot(int slot)
     {
         for (int i = slot; i < Slots - 1; i++) { _spells[i] = _spells[i + 1]; _counts[i] = _counts[i + 1]; _ready[i] = _ready[i + 1]; }
         _spells[Slots - 1] = null; _counts[Slots - 1] = 0; _ready[Slots - 1] = 0f;
         if (Selected > slot) Selected--;
-        else if (Selected == slot && _spells[Selected] == null) Selected = Mathf.Max(MeleeSlot, slot - 1);
+        else if (Selected == slot) Selected = MeleeSlot;
     }
 
     /// <summary>Usa lo elegido: espadazo (hueco 1) o leer el pergamino.</summary>
@@ -188,6 +191,16 @@ public class SpellBar : MonoBehaviour
         float w = Slots * size + (Slots - 1) * gap;
         float x0 = (Screen.width - w) * 0.5f, y = Screen.height - size - 24f;
         var old = GUI.color;
+        if (!MeleeSelected && Current != null)
+        {
+            // Lo que se va a lanzar, con su color.
+            if (_nameStyle == null) _nameStyle = new GUIStyle(_countStyle) { fontSize = 19 };
+            string what = $"{Current.displayName} ×{_counts[Selected]}";
+            GUI.color = Color.black;
+            GUI.Label(new Rect(x0 + 1.5f, y - 57.5f, w, 28), what, _nameStyle);
+            GUI.color = Color.Lerp(Current.color, Color.white, 0.25f);
+            GUI.Label(new Rect(x0, y - 59f, w, 28), what, _nameStyle);
+        }
         for (int i = 0; i < Slots; i++)
         {
             var r = new Rect(x0 + i * (size + gap), y, size, size);

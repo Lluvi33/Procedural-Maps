@@ -121,13 +121,16 @@ public class OnFireFx : MonoBehaviour
         FitLight(local, ex, ez);
     }
 
+    float _boost = 1f;
+
     void FitLight(Bounds local, float ex, float ez)
     {
         if (flameLight != null)
         {
             // La luz algo por encima: pegada al suelo apenas ilumina.
             flameLight.transform.localPosition = local.center + Vector3.up * Mathf.Max(0.6f, local.extents.y);
-            flameLight.range = 3f + Mathf.Max(ex, ez) * 3f;
+            flameLight.range = 8f + Mathf.Max(ex, ez) * 3f;   // 2026-12-22: 3 + … apenas se notaba
+            _boost = 1.8f;
         }
     }
 
@@ -144,6 +147,6 @@ public class OnFireFx : MonoBehaviour
             flames[i].localPosition = _base[i] + Vector3.up * k * _height * 0.5f;
             flames[i].localScale = new Vector3(s, s * 1.7f, s);
         }
-        if (flameLight != null) flameLight.intensity = baseIntensity * (0.75f + 0.5f * Mathf.PerlinNoise(t * 7f, 3.3f));
+        if (flameLight != null) flameLight.intensity = baseIntensity * _boost * (0.75f + 0.5f * Mathf.PerlinNoise(t * 7f, 3.3f));
     }
 }

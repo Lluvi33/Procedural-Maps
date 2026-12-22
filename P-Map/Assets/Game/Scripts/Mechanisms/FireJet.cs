@@ -40,7 +40,7 @@ public class FireJet : MonoBehaviour, IMechanism
         j._light = lg.AddComponent<Light>();
         j._light.type = LightType.Point;
         j._light.color = new Color(1f, 0.5f, 0.15f);
-        j._light.range = length + 2f;
+        j._light.range = length + 8f;
         j._light.intensity = 0f;
         j._light.shadows = LightShadows.Soft;
         j._light.enabled = false;
@@ -62,7 +62,7 @@ public class FireJet : MonoBehaviour, IMechanism
         bool on = _t >= warning && _t < warning + duration;
         if (on && _fx.Count == 0) StartFire();
         _light.enabled = _t < warning + duration + 0.3f;
-        _light.intensity = on ? 3f + Random.value : (_t < warning ? 0.6f * Random.value : Mathf.MoveTowards(_light.intensity, 0f, Time.deltaTime * 10f));
+        _light.intensity = on ? 6f + 2f * Random.value : (_t < warning ? 0.6f * Random.value : Mathf.MoveTowards(_light.intensity, 0f, Time.deltaTime * 10f));
         if (on)
         {
             _tick -= Time.deltaTime;

@@ -59,6 +59,9 @@ public class Vine : MonoBehaviour
 
     public int NodeCount => _node.Length;
     public bool IsBurning => _active > 0;
+    /// <summary>Dónde arde y cuántos nudos, en el último repaso de las llamas.</summary>
+    public Vector3 BurningCenter { get; private set; }
+    public int LastBurning { get; private set; }
     public int BurntCount { get { int n = 0; foreach (var s in _state) if (s == 3) n++; return n; } }
     public int BurningCount { get { int n = 0; foreach (var s in _state) if (s == 2) n++; return n; } }
     public Vector3 NodePosition(int i) => _world[i];
@@ -392,6 +395,8 @@ public class Vine : MonoBehaviour
                 f.localPosition = kv.Value.sum / kv.Value.n + Vector3.forward * 0.08f;
                 f.localScale = Vector3.one * Mathf.Lerp(0.22f, 0.5f, Mathf.Clamp01(kv.Value.n / 10f));
             }
+        LastBurning = total;
+        BurningCenter = total > 0 ? transform.TransformPoint(all / total + Vector3.forward * 0.3f) : transform.position;
         if (total > 0)
         {
             if (_light == null)

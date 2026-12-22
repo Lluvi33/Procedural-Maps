@@ -57,6 +57,20 @@ public static class Electric
         return false;
     }
 
+    /// <summary>Metal (reja, jaula, armadura): el rayo pasa a todo lo que lo toca.</summary>
+    public static bool ThroughMetal(Collider hit, float damage, GameObject source, Material spark)
+    {
+        if (hit == null) return false;
+        var body = hit.attachedRigidbody != null ? hit.attachedRigidbody.gameObject : hit.gameObject;
+        if (body.GetComponentInParent<MonsterAI>() != null || !Matter.Get(Matter.Of(body)).conducts) return false;
+        var b = hit.bounds;
+        foreach (var c in body.GetComponentsInChildren<Collider>()) if (c.enabled && !c.isTrigger) b.Encapsulate(c.bounds);
+        b.Expand(0.9f);
+        Shock(p => b.Contains(p) || b.Contains(p + Vector3.up), damage, source,
+              () => new Vector3(Random.Range(b.min.x, b.max.x), Random.Range(b.min.y, b.max.y), Random.Range(b.min.z, b.max.z)), 3, spark);
+        return true;
+    }
+
     static void Shock(System.Func<Vector3, bool> wet, float damage, GameObject source, System.Func<Vector3> point, int sparks, Material spark)
     {
         for (int i = 0; i < sparks; i++)

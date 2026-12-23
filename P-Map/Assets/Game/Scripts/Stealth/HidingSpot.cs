@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.AI;
 
 /// <summary>
-/// Sitio donde esconderse (2026-12-22): debajo de una mesa o una cama, o dentro de un armario grande. No hace invisible: marca
+/// Sitio donde esconderse (2026-12-22): debajo de una mesa o un escritorio, o dentro de un armario. No hace invisible: marca
 /// la zona; lo que tapa de verdad lo dicen los rayos de <see cref="MonsterAI"/> contra el mueble. Los monstruos pueden venir a mirarlo.
 /// </summary>
 public class HidingSpot : MonoBehaviour
@@ -74,19 +74,22 @@ public class HidingSpot : MonoBehaviour
 }
 
 /// <summary>
-/// Armario grande y vacío donde cabe una persona. F: te metes y se cierra; otra F: se abre y sales andando. Se ve algo entre las
-/// tablas. Es de madera: con la antorcha encendida dentro acaba ardiendo.
+/// El lado de esconderse de un armario (2026-12-23, el usuario: "los armarios con la única función de esconderse no me gustan: deberían
+/// tener items y de paso poder esconderte"). Quien responde a la F es su <see cref="SearchSpot"/>: abrir, coger lo que haya y, abierto,
+/// meterse. Dentro, F abre o cierra. Se ve algo entre las tablas. Es de madera: con la antorcha encendida dentro acaba ardiendo.
 /// </summary>
-public class Closet : MonoBehaviour, IInteractable, IInteractHint
+public class Closet : MonoBehaviour
 {
     public Transform[] doors = new Transform[0];
-    public float angle = 105f;
+    public float angle = 108f;
+    [Tooltip("Dónde se queda quien se mete (local).")]
+    public Vector3 inside = new Vector3(0f, 0.13f, 0.01f);
     public bool IsOpen { get; private set; }
 
     HidingSpot _spot;
     Collider[] _leaves = new Collider[0];
-    FirstPersonController _inside;
-    float _t, _emptySince;
+    FirstPersonController _guest;
+    float _t;
 
     void Awake()
     {
@@ -96,22 +99,25 @@ public class Closet : MonoBehaviour, IInteractable, IInteractHint
         _leaves = list.ToArray();
     }
 
-    bool Occupied => _inside != null && _spot.Contains(_inside.transform.position + Vector3.up * 0.3f);
+    bool Occupied => _guest != null && !_guest.IsDead && _spot.Contains(_guest.transform.position + Vector3.up * 0.3f);
+    /// <summary>¿Está él dentro?</summary>
+    public bool Holds(Interactor who) => Occupied && _guest.transform == who.Owner;
+    public bool Free(Interactor who) => !Occupied || Holds(who);
 
-    public string GetPrompt(Interactor who) => Occupied && !IsOpen ? "Salir del armario" : "Esconderte en el armario";
-    public bool CanInteract(Interactor who) => !Occupied || _inside.transform == who.Owner;
-    public string GetHint(Interactor who) => Occupied ? "Ya hay alguien dentro" : null;
-
-    public void Interact(Interactor who)
+    public void Enter(Interactor who)
     {
         var fpc = who.Owner.GetComponent<FirstPersonController>();
-        if (fpc == null) return;
-        if (Occupied && !IsOpen) { Open(false); return; }
-        _inside = fpc;
-        fpc.Teleport(transform.TransformPoint(new Vector3(0f, 0.13f, 0.01f)));
+        if (fpc == null || !Free(who)) return;
+        _guest = fpc;
+        fpc.Teleport(transform.TransformPoint(inside));
         fpc.transform.rotation = Quaternion.LookRotation(RoomArea.Flat(transform.forward));
-        _t = 0.6f;   // se ven cerrarse
+        Shut();
+    }
+
+    public void Shut()
+    {
         IsOpen = false;
+        _t = Mathf.Min(_t, 0.6f);   // se ven cerrarse
         foreach (var c in _leaves) if (c != null) c.enabled = true;
         Sound(0.25f);
     }
@@ -120,9 +126,8 @@ public class Closet : MonoBehaviour, IInteractable, IInteractHint
     {
         if (IsOpen) return;
         IsOpen = true;
-        _emptySince = Time.time;
-        foreach (var c in _leaves) if (c != null) c.enabled = false;   // abiertas no chocan, como las del otro armario
-        Sound(loud ? 0.7f : 0.25f);
+        foreach (var c in _leaves) if (c != null) c.enabled = false;   // abiertas no chocan: taparían la mira
+        Sound(loud ? 0.7f : 0.3f);
     }
 
     void Sound(float noise)
@@ -133,21 +138,10 @@ public class Closet : MonoBehaviour, IInteractable, IInteractHint
 
     void Update()
     {
-        if (Occupied) _emptySince = Time.time;
-        else if (_inside != null && _inside.IsDead == false) _inside = null;
-        if (IsOpen && Time.time - _emptySince > 2f)
-        {
-            // Se cierra solo cuando ya no hay nadie delante.
-            var p = DungeonEvents.Player;
-            if (p == null || RoomArea.Flat(p.position - transform.position).magnitude > 1.5f)
-            {
-                IsOpen = false;
-                foreach (var c in _leaves) if (c != null) c.enabled = true;
-            }
-        }
         float want = IsOpen ? 1f : 0f;
         if (Mathf.Approximately(_t, want)) return;
         _t = Mathf.MoveTowards(_t, want, Time.deltaTime / 0.35f);
-        for (int i = 0; i < doors.Length; i++) if (doors[i] != null) doors[i].localRotation = Quaternion.Euler(0f, (i == 0 ? -angle : angle) * _t, 0f);
+        float k = 1f - (1f - _t) * (1f - _t);
+        for (int i = 0; i < doors.Length; i++) if (doors[i] != null) doors[i].localRotation = Quaternion.Euler(0f, (i == 0 ? -angle : angle) * k, 0f);
     }
 }

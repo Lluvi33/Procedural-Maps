@@ -39,6 +39,16 @@ namespace ProcGen
         public List<ModuleLink> links = new List<ModuleLink>();
         public List<ConnectorRef> plugs = new List<ConnectorRef>();
 
+        /// <summary>Pisos bajados desde la entrada (0 = el nivel de la sala inicial, 1 = primer piso...). Una escalera cuenta en el de abajo.</summary>
+        public int Depth(int module) => modules[0].cell.y - modules[module].cell.y;
+
+        public int MaxDepth()
+        {
+            int max = 0;
+            for (int m = 0; m < modules.Count; m++) max = Mathf.Max(max, Depth(m));
+            return max;
+        }
+
         /// <summary>Huella del layout. Host y clientes pueden compararla para detectar mapas distintos.</summary>
         public uint ComputeHash(IList<ModuleDefinition> defs)
         {

@@ -6,6 +6,7 @@ using UnityEngine.InputSystem;
 /// <summary>
 /// La espada de la mano izquierda (hija de la cámara): clic izquierdo = espadazo rápido. Con barra (<see cref="SpellBar"/>,
 /// 2026-12-16) es su primer hueco: el clic lo da la barra solo si está elegida, y si se elige un pergamino la espada baja.
+/// Desde 2026-12-23 no se usa: los ataques son los pergaminos y la antorcha solo pinta y quema. Vuelve con <see cref="SpellBar.swordMode"/>.
 /// Golpea lo que hay delante en un arco: daña lo que tiene vida (Slash), empuja objetos sueltos y abre puertas a golpes.
 /// Es la parte del mundo (a qué afecta y cómo se mueve); daño, combos y mejoras son de la lógica de juego (Jordi):
 /// <see cref="SwingRequest"/> y <see cref="HitDone"/> son los enganches.
@@ -43,6 +44,8 @@ public class HandSword : MonoBehaviour
 
     public bool IsSwinging => _t >= 0f;
     public float Cooldown => Mathf.Max(0f, _ready);
+    /// <summary>Sin espada (lo normal): ni se ve ni pega.</summary>
+    public bool Off { get { Init(); return _bar != null && !_bar.swordMode; } }
     public int LastHits { get; private set; }
 
     float _t = -1f;
@@ -58,6 +61,7 @@ public class HandSword : MonoBehaviour
     void Awake()
     {
         Init();
+        if (Off) _away = 1f;
         transform.localPosition = restPosition;
         transform.localRotation = Quaternion.Euler(restEuler);
     }
@@ -84,7 +88,7 @@ public class HandSword : MonoBehaviour
         // Con barra, el clic lo gestiona ella (solo si la espada está elegida).
         if (_bar == null && alive && !grabbing && mouse != null && FirstPersonController.InputLocked && mouse.leftButton.wasPressedThisFrame)
             SwingRequest(this);
-        _away = Mathf.MoveTowards(_away, _bar != null && !_bar.MeleeSelected && !IsSwinging ? 1f : 0f, Time.deltaTime * 5f);
+        _away = Mathf.MoveTowards(_away, Off || (_bar != null && !_bar.MeleeSelected && !IsSwinging) ? 1f : 0f, Time.deltaTime * 5f);
         Step(Time.deltaTime);
     }
 

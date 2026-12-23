@@ -5,7 +5,7 @@ using UnityEngine;
 /// <summary>
 /// Lámparas de techo (2026-12-16, petición: "una chandelier para que coloques random en algunas salas grandes; tienen fuego y
 /// no todas tienen que estar encendidas"): en salas de lado ≥ <see cref="minRoomSide"/> (las de 12 m) con probabilidad
-/// <see cref="chance"/>, colgadas del centro del techo, y encendidas con <see cref="litChance"/>. Las velas son un Flammable
+/// <see cref="chance"/>, colgadas del centro del techo, y encendidas con <see cref="litShare"/>. Las velas son un Flammable
 /// (disco del tamaño del aro): una apagada se enciende con una bola de fuego, una antorcha lanzada o una explosión, no con
 /// la antorcha en la mano (queda muy alta). Una sola luz por lámpara. Nunca encima de un agujero del techo (sala de abajo
 /// de un suelo que se hunde). Determinista: Mix(seed, 8500 + attempt).
@@ -21,7 +21,9 @@ public class ChandelierPlacer : MonoBehaviour, IGeneratedOrder
     [Tooltip("Lado mínimo de la sala (m): solo las grandes.")]
     public float minRoomSide = 10f;
     [Range(0f, 1f)] public float chance = 0.7f;
-    [Range(0f, 1f)] public float litChance = 0.5f;
+    [Tooltip("Parte de las lámparas que salen encendidas. 2026-12-23, petición: de 0,5 a 0,6. Se llamaba litChance: con otro nombre, " +
+             "la escena (que guardaba 0,5) coge este valor.")]
+    [Range(0f, 1f)] public float litShare = 0.6f;
     public string roomTag = "Room";
 
     public List<Flammable> Chandeliers { get; } = new List<Flammable>();
@@ -61,7 +63,7 @@ public class ChandelierPlacer : MonoBehaviour, IGeneratedOrder
             if (!WallSpots.Wall(floor.point + Vector3.up * 0.5f, Vector3.up, 8f, root, out var ceil) || ceil.point.y - floor.point.y < 3.8f) continue;
             var ch = Instantiate(prefab, ceil.point, root.rotation * Quaternion.Euler(0f, rng.Range(6) * 60f, 0f), root);
             ch.name = $"Chandelier_{Chandeliers.Count:00}";
-            bool on = lit < Mathf.RoundToInt(litChance * 1000f);
+            bool on = lit < Mathf.RoundToInt(litShare * 1000f);
             ch.startBurning = on;
             ch.SetBurning(on, true);
             Chandeliers.Add(ch);

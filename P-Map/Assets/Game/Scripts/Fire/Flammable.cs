@@ -64,16 +64,54 @@ public class Flammable : MonoBehaviour
     // ---- objetos con volumen (muebles, objetos): el contacto se mide a su caja, no al centro
     [NonSerialized] public Transform contactSpace;
     [NonSerialized] public Bounds contactBox;
+    /// <summary>Lo macizo del mueble. Se mide a esto y no a la caja que lo encierra: una vela de pie en un escritorio quedaba 'dentro' por la pluma del tintero.</summary>
+    [NonSerialized] public Collider[] contactSolids;
     /// <summary>Fuegos que ya tenía al lado al colocarlo: no lo prenden mientras siga ahí.</summary>
     [NonSerialized] public List<Flammable> harmless;
 
+    /// <summary>Tramos de una cuerda (cilindros de Unity): prende por cualquier punto, y ahí es donde arde.</summary>
+    [NonSerialized] public Transform[] strands;
+    /// <summary>Lo que suben las llamas desde 'catchRadius' (charcos). 0 = el fuego es un punto.</summary>
+    [NonSerialized] public float flameHeight;
+
+    static readonly Bounds Strand = new Bounds(Vector3.zero, new Vector3(1f, 2f, 1f));
+
     /// <summary>El punto de este objeto más cercano a 'from'.</summary>
-    public Vector3 ContactPoint(Vector3 from) => contactSpace == null ? FirePosition :
-        contactSpace.TransformPoint(contactBox.ClosestPoint(contactSpace.InverseTransformPoint(from)));
+    public Vector3 ContactPoint(Vector3 from)
+    {
+        if (contactSolids != null)
+        {
+            var at = Vector3.zero;
+            float min = float.MaxValue;
+            foreach (var c in contactSolids)
+            {
+                if (c == null || !c.enabled || !c.gameObject.activeInHierarchy) continue;
+                var p = c.ClosestPoint(from);
+                float d = (p - from).sqrMagnitude;
+                if (d < min) { min = d; at = p; }
+            }
+            if (min < float.MaxValue) return at;
+        }
+        if (contactSpace != null) return contactSpace.TransformPoint(contactBox.ClosestPoint(contactSpace.InverseTransformPoint(from)));
+        if (strands == null || IsBurning) return FirePosition;
+        var best = FirePosition;
+        float bd = float.MaxValue;
+        foreach (var s in strands)
+        {
+            if (s == null) continue;
+            var p = s.TransformPoint(Strand.ClosestPoint(s.InverseTransformPoint(from)));
+            float d = (p - from).sqrMagnitude;
+            if (d < bd) { bd = d; best = p; }
+        }
+        return best;
+    }
+
+    /// <summary>Por dónde le ha llegado el fuego: una cuerda arde por ahí.</summary>
+    public void TouchedAt(Vector3 p) { if (strands != null && firePoint != null && !IsBurning) firePoint.position = p; }
 
     /// <summary>Distancia de un fuego (disco de radio 'ra' en 'from') a este objeto.</summary>
     public float GapTo(Vector3 from, float ra) =>
-        contactSpace == null ? FireSystem.Gap(from, ra, FirePosition, catchRadius) : FireSystem.Gap(from, ra, ContactPoint(from), 0f);
+        contactSpace == null ? FireSystem.Gap(from, ra, ContactPoint(from), catchRadius) : FireSystem.Gap(from, ra, ContactPoint(from), 0f);
 
     int _exposedFrame = -1;
 
@@ -109,12 +147,14 @@ public class Flammable : MonoBehaviour
     }
 
     /// <summary>Un fuego cercano le da 'dt' segundos de contacto. Devuelve true si con eso se pidió encenderlo.</summary>
-    public bool Expose(float dt)
+    public bool Expose(float dt, Vector3? at = null)
     {
         if (IsBurning || !canIgnite || IsWet) return false;
         _exposedFrame = Time.frameCount;
         contact += dt;
-        return contact >= igniteTime && IgniteRequest(this);
+        if (contact < igniteTime) return false;
+        if (at.HasValue) TouchedAt(at.Value);
+        return IgniteRequest(this);
     }
 
     void Update()

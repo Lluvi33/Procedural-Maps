@@ -45,7 +45,7 @@ public class HangingCage : MonoBehaviour
     void OnEnable()
     {
         if (!All.Contains(this)) All.Add(this);
-        if (rope != null) { rope.BurnedOut -= OnRopeBurned; rope.BurnedOut += OnRopeBurned; }
+        if (rope != null) { rope.BurnedOut -= OnRopeBurned; rope.BurnedOut += OnRopeBurned; rope.strands = new[] { ropeMesh, tail, hanger }; }
     }
 
     void OnDisable()
@@ -79,6 +79,8 @@ public class HangingCage : MonoBehaviour
         var ps = t.parent != null ? t.parent.lossyScale : Vector3.one;
         t.localScale = new Vector3(radius * 2f / ps.x, d.magnitude * 0.5f / ps.y, radius * 2f / ps.z);
     }
+
+    void Start() { if (Application.isPlaying && rope != null) FireSystem.IgnoreMapFires(rope); }
 
     void OnRopeBurned(Flammable f) => DropRequest(this);
 
@@ -145,7 +147,19 @@ public class HangingCage : MonoBehaviour
         }
         // Parada: deja de vigilar.
         _still = body.linearVelocity.sqrMagnitude < 0.04f ? _still + Time.fixedDeltaTime : 0f;
-        if (_still > 0.5f) IsFalling = false;
+        if (_still > 0.5f) { IsFalling = false; Block(); }
+    }
+
+    /// <summary>En el suelo estorba de verdad: los monstruos la rodean (playtest 11: el Sentinel la atravesaba andando).</summary>
+    void Block()
+    {
+        if (body.GetComponent<UnityEngine.AI.NavMeshObstacle>() != null) return;
+        var o = body.gameObject.AddComponent<UnityEngine.AI.NavMeshObstacle>();
+        o.shape = UnityEngine.AI.NavMeshObstacleShape.Box;
+        o.center = Vector3.up * size.y * 0.5f;
+        o.size = size;
+        o.carving = true;
+        o.carveOnlyStationary = true;
     }
 
     /// <summary>Choque de la jaula (lo avisa CageBody): si cae con fuerza sobre un suelo frágil, lo rompe.</summary>

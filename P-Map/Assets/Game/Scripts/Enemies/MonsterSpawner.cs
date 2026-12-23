@@ -26,13 +26,21 @@ public class MonsterSpawner : MonoBehaviour, IGeneratedOrder
     public List<MonsterAI> extraPrefabs = new List<MonsterAI>();
     [Tooltip("Si es > 0: en cada mapa salen solo estos monstruos, de tipos distintos elegidos al azar entre todos (prefab, " +
              "secondPrefab y extraPrefabs). 2026-12-16: \"solo 2 monstruos al azar de los que hay\". 0 = todos (count + secondCount + uno de cada extra).")]
-    [Min(0)] public int randomTotal = 1;   // 2 hasta el 2026-12-22: ahora DungeonEvents pone además el guardián y 2 especiales
+    [Min(0)] public int randomTotal = 1;   // 2 hasta el 2026-12-22: DungeonEvents pone además el guardián, y a veces cambia este por un especial
+    [Tooltip("Con varios pisos (2026-12-23, el usuario: \"que los monstruos aparezcan a partir del segundo, y cada vez que bajes un piso haya más\"): " +
+             "primer piso con monstruos. La entrada es el 0.")]
+    [Min(1)] public int firstFloor = 2;
+    [Tooltip("Monstruos en ese piso y cuántos más en cada piso que se baja (2.º: 1, 3.º: 2, 4.º: 3...). El guardián cuenta en el suyo.")]
+    [Min(0)] public int morePerFloor = 1;
     [Tooltip("Módulos (salas y pasillos) que hay que cruzar como mínimo desde la sala inicial hasta su sala.")]
     [Min(0)] public int minHopsFromStart = 3;
     [Tooltip("Distancia en línea recta mínima a la sala inicial (m). 2026-12-16, playtest: con 3 módulos salía a 21 m, oía los " +
              "pasos a 13 m y llegaba a la sala inicial a los 8 s. Si ninguna sala cumple, se ignora.")]
     public float minDistanceFromStart = 30f;
     public string roomTag = "Room";
+
+    /// <summary>Monstruos que tocan en ese piso (0 = entrada). -1 = mapa de un solo piso: manda <see cref="randomTotal"/>.</summary>
+    public int WantOn(Layout layout, int depth) => layout.MaxDepth() < firstFloor ? -1 : Mathf.Max(0, depth - firstFloor + 1) * morePerFloor;
 
     public List<MonsterAI> Monsters { get; } = new List<MonsterAI>();
     MapBuilder _builder;
@@ -66,13 +74,18 @@ public class MonsterSpawner : MonoBehaviour, IGeneratedOrder
         while (q.Count > 0) { int a = q.Dequeue(); foreach (int c in adj[a]) if (hops[c] == int.MaxValue) { hops[c] = hops[a] + 1; q.Enqueue(c); } }
         var rooms = new List<int>();
         for (int m = 1; m < n; m++)
-            if (b.Shapes[layout.modules[m].def].def.HasTag(roomTag) && b.Shapes[layout.modules[m].def].Floors == 1 && hops[m] != int.MaxValue && hops[m] >= minHopsFromStart)
+            if (!b.Shapes[layout.modules[m].def].def.HasTag(TreasureRoom.Tag) && b.Shapes[layout.modules[m].def].def.HasTag(roomTag) && b.Shapes[layout.modules[m].def].Floors == 1 && hops[m] != int.MaxValue && hops[m] >= minHopsFromStart)
                 rooms.Add(m);
         Vector3 Center(int m) => b.Instances[m].transform.TransformPoint(WallSpots.LocalBounds(b.Shapes[layout.modules[m].def]).center);
         var startPos = Center(0);
         var far = rooms.FindAll(m => Vector3.Distance(Center(m), startPos) >= minDistanceFromStart);
         if (far.Count > 0) rooms = far;
         if (rooms.Count == 0) for (int m = 1; m < n; m++) if (b.Shapes[layout.modules[m].def].def.HasTag(roomTag)) rooms.Add(m);
+        if (WantOn(layout, 0) >= 0)
+        {
+            ByFloor(b, layout, hops, rng);
+            return;
+        }
         var kinds = new List<MonsterAI>();
         if (randomTotal > 0)
         {
@@ -94,10 +107,54 @@ public class MonsterSpawner : MonoBehaviour, IGeneratedOrder
             if (kind == null) continue;
             int m = rooms[rng.Range(rooms.Count)];
             if (rooms.Count > 1) rooms.Remove(m);   // cada uno en una sala (playtest 4: dos en la misma llegaban juntos)
-            var shape = b.Shapes[layout.modules[m].def];
-            var root = b.Instances[m].transform;
-            var center = root.TransformPoint(WallSpots.LocalBounds(shape).center);
-            if (!NavMesh.SamplePosition(center, out var hit, 4f, NavMesh.AllAreas)) continue;
+            Spawn(b, kind, m, rng);
+        }
+    }
+
+    /// <summary>Los de cada piso, de tipos distintos mientras haya, cada uno en una sala y no en la que da a la escalera por la que se baja.</summary>
+    void ByFloor(MapBuilder b, Layout layout, int[] hops, PcgRandom rng)
+    {
+        var pool = new List<MonsterAI>();
+        for (int d = firstFloor; d <= layout.MaxDepth(); d++)
+        {
+            var rooms = RoomsOn(b, d, hops);
+            for (int i = WantOn(layout, d); i > 0 && rooms.Count > 0; i--)
+            {
+                if (pool.Count == 0)
+                {
+                    foreach (var k in new[] { prefab, secondPrefab }) if (k != null && !pool.Contains(k)) pool.Add(k);
+                    foreach (var k in extraPrefabs) if (k != null && !pool.Contains(k)) pool.Add(k);
+                }
+                int pick = rng.Range(pool.Count), at = rng.Range(rooms.Count);
+                Spawn(b, pool[pick], rooms[at], rng);
+                pool.RemoveAt(pick);
+                rooms.RemoveAt(at);
+            }
+        }
+    }
+
+    /// <summary>Salas de ese piso donde puede salir un monstruo: no la del tesoro ni, si hay otras, las que están nada más bajar.</summary>
+    public List<int> RoomsOn(MapBuilder b, int depth, int[] hops)
+    {
+        var layout = b.CurrentLayout;
+        var rooms = new List<int>();
+        int first = int.MaxValue;
+        for (int m = 1; m < layout.modules.Count; m++)
+        {
+            var s = b.Shapes[layout.modules[m].def];
+            if (layout.Depth(m) != depth || s.Floors != 1 || !s.def.HasTag(roomTag) || s.def.HasTag(TreasureRoom.Tag)) continue;
+            rooms.Add(m);
+            first = Mathf.Min(first, hops[m]);
+        }
+        var far = rooms.FindAll(m => hops[m] > first + 1);
+        return far.Count >= Mathf.Max(1, WantOn(layout, depth)) ? far : rooms;
+    }
+
+    void Spawn(MapBuilder b, MonsterAI kind, int m, PcgRandom rng)
+    {
+        {
+            var center = b.Instances[m].transform.TransformPoint(WallSpots.LocalBounds(b.Shapes[b.CurrentLayout.modules[m].def]).center);
+            if (!NavMesh.SamplePosition(center, out var hit, 4f, NavMesh.AllAreas)) return;
             // Lejos de las placas de presión (playtest 2: el Sentinel salió encima de una y la pisó en el segundo 0).
             for (int k = 0; k < 5 && NearPlate(hit.position); k++)
             {
@@ -166,7 +223,8 @@ public class MonsterSpawner : MonoBehaviour, IGeneratedOrder
         return false;
     }
 
-    void Clear()
+    /// <summary>Quita los que ha puesto (también cuando <see cref="DungeonEvents"/> pone un especial en su lugar).</summary>
+    public void Clear()
     {
         foreach (var m in Monsters)
         {

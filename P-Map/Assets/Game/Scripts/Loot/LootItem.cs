@@ -43,7 +43,7 @@ public class LootItem : MonoBehaviour, IPickup
             var p = transform.position;
             uint h = (uint)(Mathf.RoundToInt(p.x * 100f) * 73856093 ^ Mathf.RoundToInt(p.z * 100f) * 19349663 ^ Mathf.RoundToInt(p.y * 100f) * 83492791 ^ itemId.GetHashCode());
             h ^= h >> 13; h *= 0x5bd1e995; h ^= h >> 15;
-            effect = ItemEffects.Roll(h, blessedChance, cursedChance);
+            if (itemId != "potion") effect = ItemEffects.Roll(h, blessedChance, cursedChance);   // va a la barra, no a la bolsa: no haría nada
         }
         if (GetComponentInParent<Inventory>(true) == null) Matter.Apply(gameObject, BurnableWood.Kind.Item);   // el báculo es de madera: arde
         if (effect != ItemEffect.None) ItemEffects.AddGlow(this);

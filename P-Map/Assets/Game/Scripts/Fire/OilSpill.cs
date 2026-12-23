@@ -1057,7 +1057,8 @@ public class OilSpill : MonoBehaviour, IPlacedProp
                 int blk = _activeBlocks[k];
                 if (_blockCount[blk] == 0) continue;
                 var c = _blockSum[blk] / _blockCount[blk];
-                FireSystem.Expose(c + Vector3.up * 0.3f, spreadRadius, dt, Flammable.All, null, true, FlameBlock * cellSize * 0.4f, this);
+                float side = FlameBlock * cellSize * 0.8f;
+                FireSystem.ExposeFlames(new Bounds(c + Vector3.up * 0.35f, new Vector3(side, 0.7f, side)), spreadRadius, dt, null, null, this);
                 if (this == null) return;
             }
             _dmgAcc += dt;

@@ -2,13 +2,15 @@ using UnityEngine;
 
 /// <summary>
 /// Marcas de carbón con la antorcha, para orientarse (va junto a <see cref="HandTorch"/>): con la antorcha en la mano
-/// (encendida o no), al alzarla (clic derecho) contra lo que miras a ≤ 'reach' m (pared, suelo o techo) la antorcha
+/// (encendida o no), al apretarla (mantener clic izquierdo) contra lo que miras a ≤ 'reach' m (pared, suelo o techo) la antorcha
 /// lo toca y dibuja. Alzada al aire, solo se alza (para alumbrar).
 /// - La cabeza de la antorcha va al punto que se dibuja (solo visual).
 /// - No se dibuja en lo que se mueve (puertas, objetos sueltos): la marca se quedaría flotando. Si es de algo que arde
 ///   (<see cref="BurnableWood"/>) o un inflamable, la antorcha lo toca igual y lo prende.
 /// - Una esquina, un escalón o un hueco empiezan otro trazo: la marca nunca cruza por el aire.
 /// - Ojo: encendida, la llama toca la superficie; dibujando en el suelo puede prender aceite o una mecha.
+/// - Contra un monstruo, encendida: lo quema un momento y se aparta (no es un ataque: 1,2 s cada 7 s).
+/// - Prendiendo un pergamino (<see cref="HandTorch.Feeding"/>): la llama va al papel y no dibuja ni quema nada.
 /// Las marcas las guarda <see cref="TorchMarks"/> (el online, allí).
 /// </summary>
 public class TorchMarker : MonoBehaviour
@@ -27,6 +29,8 @@ public class TorchMarker : MonoBehaviour
     public float reachTime = 0.12f;
     [Tooltip("De dónde sale el brazo (espacio de la cámara): al dibujar, la antorcha apunta de aquí al punto.")]
     public Vector3 shoulder = new Vector3(0.3f, -0.5f, 0.05f);
+    [Tooltip("Segundos en llamas que le deja a un monstruo, y cada cuánto puede volver a quemar al mismo.")]
+    public float scorch = 1.2f, scorchAgain = 7f;
     [Tooltip("Id del jugador (para el online).")]
     public int owner;
 
@@ -48,7 +52,8 @@ public class TorchMarker : MonoBehaviour
     void Update()
     {
         var h = Hand;
-        Step(h != null && h.RaiseHeld);   // clic derecho (HandTorch decide si se puede alzar)
+        if (h != null && h.Feeding) { EndStroke(); _hasTarget = true; return; }   // el punto, en PoseHand
+        Step(h != null && h.RaiseHeld);   // HandTorch decide la tecla y si se puede alzar
     }
 
     void LateUpdate() => PoseHand(Time.deltaTime);   // después de que HandTorch coloque la mano
@@ -65,9 +70,20 @@ public class TorchMarker : MonoBehaviour
     {
         if (_stroke != null && _stroke.Finished) _stroke = null;   // un mapa nuevo borró las marcas
         _hasTarget = false;
+        if (pressed && CanDraw() && Interactor.Nearest(Eye.position, Eye.forward, reach, transform.root, out var body) &&
+            body.collider.GetComponentInParent<MonsterAI>() is MonsterAI ai && ai.isActiveAndEnabled)
+        {
+            EndStroke();
+            _target = body.point + body.normal * tipGap;
+            _hasTarget = true;
+            Scorch(ai);
+            return;
+        }
         if (pressed && CanDraw() && Aim(Eye.position, Eye.forward, reach, out var hit))
         {
             Draw(hit.point, hit.normal);
+            var sealedDoor = hit.collider.GetComponentInParent<SealedDoor>();
+            if (sealedDoor != null) sealedDoor.Tap(hit.point);   // la pared falsa suena hueca
             _target = hit.point + hit.normal * tipGap;
             _hasTarget = true;
         }
@@ -81,6 +97,18 @@ public class TorchMarker : MonoBehaviour
                 _hasTarget = true;
             }
         }
+    }
+
+    readonly System.Collections.Generic.Dictionary<MonsterAI, float> _scorched = new System.Collections.Generic.Dictionary<MonsterAI, float>();
+
+    void Scorch(MonsterAI ai)
+    {
+        if (_blend < 0.9f || !Hand.Current.IsLit || ai.Current == MonsterAI.State.Dead || ai.GetComponent<CinderTraits>() != null) return;
+        if (_scorched.TryGetValue(ai, out float at) && Time.time - at < scorchAgain) return;
+        _scorched[ai] = Time.time;
+        ai.Push(Eye.forward * 4f);
+        OnFire.ApplyRequest(ai.gameObject, scorch);
+        PlaytestLog.Write("ANTORCHA", $"Quema a {ai.KindName} con la antorcha.");
     }
 
     static bool Burnable(Collider c) =>
@@ -181,11 +209,12 @@ public class TorchMarker : MonoBehaviour
     {
         var h = Hand;
         if (h == null || !h.IsHolding) { _blend = 0f; return; }
-        _blend = Mathf.MoveTowards(_blend, _hasTarget ? 1f : 0f, dt / Mathf.Max(reachTime, 1e-3f));
+        _blend = Mathf.MoveTowards(_blend, _hasTarget ? 1f : 0f, dt / Mathf.Max(h.Feeding ? h.FeedTime : reachTime, 1e-3f));
         if (_blend <= 0f) return;
+        if (h.Feeding) _target = Eye.TransformPoint(h.FeedPoint);
         Vector3 hp = transform.position, stick = h.Current.Fire.FirePosition - hp;
         float len = stick.magnitude;
-        Vector3 axis = _target - Eye.TransformPoint(shoulder);
+        Vector3 axis = _target - Eye.TransformPoint(h.Mirror(shoulder));
         if (len < 1e-4f || axis.sqrMagnitude < 1e-6f) return;
         axis.Normalize();
         var rot = Quaternion.FromToRotation(stick / len, axis) * transform.rotation;

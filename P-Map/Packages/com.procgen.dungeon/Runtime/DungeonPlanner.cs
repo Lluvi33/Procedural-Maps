@@ -7,14 +7,16 @@ namespace ProcGen
     /// Estilo Planned (2026-12-14, tras "parece un laberinto en vez de una mazmorra", con un dibujo del usuario):
     /// la mazmorra se planifica en vez de crecer al azar.
     ///  1. Rejilla de nudos (columnas y filas con separaciones de 18-28 m al azar), la misma para todos los pisos.
-    ///  2. En cada piso se activan nudos vecinos al azar, empezando por la sala inicial (piso 0) o por donde llega la escalera.
-    ///     Cada nudo activo es una sala, centrada en el nudo.
-    ///  3. Escalera entre pisos: de la puerta de una sala de un piso a la de la sala del nudo de al lado en el de arriba.
+    ///  2. Se baja (2026-12-23, el usuario: "siempre una entrada con unas escaleras que bajen al primer piso"): el nivel 0 es la entrada,
+    ///     una sala sola con su escalera; debajo, los pisos. En cada uno se activan nudos vecinos al azar desde donde llega la escalera.
+    ///     Cada nudo activo es una sala, centrada en el nudo. En todo el plan 'f' es la profundidad (0 = arriba); la altura real, WorldY(f).
+    ///  3. Escalera entre pisos: de la puerta de una sala de un piso a la de la sala del nudo de al lado en el de abajo.
     ///  4. Pasillos rectos de una pieza, de puerta a puerta, entre salas de la misma fila o columna (sin salas por medio):
     ///     primero un árbol (todo unido) y luego algunos más para hacer bucles (loopChance). Nunca un pasillo sin salida.
     ///  5. Salas de paso en medio de los pasillos largos (sideRoomShare de las habitaciones): el pasillo entra por un lado y sale
     ///     por el otro, así no son callejones. Solo si no caben, salitas a un lado (con una sola puerta).
-    ///  6. Salas que se hunden: un nudo activo en dos pisos seguidos se convierte en la sala de arriba y su sala de abajo.
+    ///  6. Sala del tesoro (2026-12-23, tag "Treasure"): una por mapa, más grande que las demás, en el piso más bajo y lejos de su escalera.
+    ///  7. Salas que se hunden: un nudo activo en dos pisos seguidos se convierte en la sala de arriba y su sala de abajo.
     /// Todo en celdas de 0,5 m y con números enteros; las salas son cuadradas con una puerta en el centro de cada lado.
     /// </summary>
     public static partial class LayoutGenerator
@@ -29,6 +31,10 @@ namespace ProcGen
             readonly List<(int top, int bottom)> _pFragile = new List<(int, int)>();
             int[] _pRunByLen;                                          // forma del pasillo de una pieza por largo en celdas (-1 = no hay)
             int _pStairs = -1;
+            int _pTreasure = -1;                                       // sala del tesoro (-1 = el set no tiene)
+
+            /// <summary>El mapa tiene su sala del tesoro (o no le toca: sin módulo o con muy pocas salas).</summary>
+            public bool TreasureOk { get; private set; } = true;
 
             static int SizeCells(ModuleShape s)
             {
@@ -84,6 +90,10 @@ namespace ProcGen
                     {
                         if (_pStairs < 0 && ConnByDir(sh, South) >= 0 && ConnByDir(sh, North) >= 0) _pStairs = i;
                     }
+                    else if (def.HasTag("Treasure"))
+                    {
+                        if (_pTreasure < 0 && IsPlainRoom(sh)) _pTreasure = i;
+                    }
                     else if (def.HasTag(_s.roomTag))
                     {
                         if (HasFragileFloor(sh))
@@ -107,6 +117,8 @@ namespace ProcGen
             // ---------- plan ----------
 
             int _cols, _rows, _floorsPlan;
+            /// <summary>Piso real (hacia arriba) del nivel f del plan (hacia abajo).</summary>
+            int WorldY(int f) => _floorsPlan - 1 - f;
             int[] _gx, _gz;          // coordenada (esquina de celda) de cada columna y fila
             int[,,] _node;           // forma de la sala de cada nudo [piso, columna, fila]; -1 = no hay
             int[,,] _nodeModule;     // módulo colocado en cada nudo
@@ -143,13 +155,17 @@ namespace ProcGen
                 _floorsPlan = floors;
 
                 // Cuántas habitaciones: en la rejilla y a los lados de los pasillos.
-                int rooms = _s.targetRooms > 0 ? _s.targetRooms : Mathf.Max(5, Mathf.RoundToInt(_s.targetModules * 0.4f));
+                int rooms = _s.targetRooms > 0 ? _s.targetRooms : Mathf.Max(5, Mathf.RoundToInt(_s.targetModules * 0.4f)) + (floors > 1 && _s.entrance ? 1 : 0);
+                int top = floors > 1 && _s.entrance ? 1 : 0;   // niveles que son solo la entrada
                 int side = Mathf.RoundToInt(rooms * _s.sideRoomShare);
                 // Con varios pisos y pocas salas, primero las de la rejilla (2 por piso): las salitas necesitan pasillos.
-                if (floors > 1) side = Mathf.Max(0, Mathf.Min(side, rooms - 2 * floors));
+                if (floors > 1) side = Mathf.Max(0, Mathf.Min(side, rooms - top - 2 * (floors - top)));
                 int nodesTotal = Mathf.Max(floors, rooms - side);
                 var perFloor = new int[floors];
-                for (int f = 0; f < floors; f++) perFloor[f] = nodesTotal / floors + (f < nodesTotal % floors ? 1 : 0);
+                // Las que sobran, a los de más abajo: el último tiene además la sala del tesoro.
+                if (top > 0) perFloor[0] = 1;
+                int share = (nodesTotal - top) / (floors - top), extra = (nodesTotal - top) % (floors - top);
+                for (int f = top; f < floors; f++) perFloor[f] = share + (floors - f <= extra ? 1 : 0);
                 int maxPer = 0;
                 foreach (int n in perFloor) maxPer = Mathf.Max(maxPer, n);
 
@@ -169,7 +185,7 @@ namespace ProcGen
                     for (int c = 0; c < _cols; c++)
                         for (int r = 0; r < _rows; r++) { _node[f, c, r] = -1; _nodeModule[f, c, r] = -1; }
 
-                // Pisos: nudos activos, salas y escaleras (cada escalera llega al nudo del que crece el piso de arriba).
+                // Pisos: nudos activos, salas y escaleras (cada escalera llega al nudo del que crece el piso de abajo).
                 var stairsPlan = new List<(int f, int ca, int ra, int cb, int rb)>();
                 var active = new List<(int c, int r)>[floors];
                 (int c, int r) seed = (_cols / 2, _rows / 2);
@@ -188,17 +204,19 @@ namespace ProcGen
                     seed = (st.cb, st.rb);
                 }
 
+                PlanTreasure(active, stairsPlan, perFloor[floors - 1], rng);
+
                 // Salas que se hunden: un nudo activo en dos pisos seguidos (no la inicial ni el pie o el final de una escalera).
                 var fragilePlan = new List<(int f, int c, int r)>();
                 if (_pFragile.Count > 0)
-                    for (int f = 1; f < floors; f++)
+                    for (int f = top; f + 1 < floors; f++)   // f = la de arriba
                     {
                         var pair = _pFragile[rng.Range(_pFragile.Count)];
                         if (rng.Range(1000) >= Mathf.RoundToInt(Mathf.Min(1f, _shapes[pair.top].def.weight) * 1000f)) continue;
                         var cand = new List<(int c, int r)>();
                         foreach (var (c, r) in active[f])
                         {
-                            if (_node[f - 1, c, r] < 0 || _fixedNode[f, c, r] || _fixedNode[f - 1, c, r]) continue;
+                            if (_node[f + 1, c, r] < 0 || _fixedNode[f, c, r] || _fixedNode[f + 1, c, r]) continue;
                             bool stairsEnd = false;
                             foreach (var st in stairsPlan)
                                 if ((st.ca == c && st.ra == r) || (st.cb == c && st.rb == r)) stairsEnd = true;
@@ -207,8 +225,8 @@ namespace ProcGen
                         if (cand.Count == 0) continue;
                         var pick = cand[rng.Range(cand.Count)];
                         _node[f, pick.c, pick.r] = pair.top;
-                        _node[f - 1, pick.c, pick.r] = pair.bottom;
-                        _fixedNode[f, pick.c, pick.r] = _fixedNode[f - 1, pick.c, pick.r] = true;   // con 3 pisos, no dos en el mismo nudo
+                        _node[f + 1, pick.c, pick.r] = pair.bottom;
+                        _fixedNode[f, pick.c, pick.r] = _fixedNode[f + 1, pick.c, pick.r] = true;   // con 3 pisos, no dos en el mismo nudo
                         fragilePlan.Add((f, pick.c, pick.r));
                     }
 
@@ -221,14 +239,14 @@ namespace ProcGen
                 // 2. Agujeros de las salas que se hunden: la de arriba con la de abajo.
                 foreach (var (f, c, r) in fragilePlan)
                 {
-                    int top = _nodeModule[f, c, r], bottom = _nodeModule[f - 1, c, r];
+                    int upper = _nodeModule[f, c, r], bottom = _nodeModule[f + 1, c, r];
                     int dd = -1, dl = -1;
-                    var ts = _shapes[_placed[top].shape].connectors;
+                    var ts = _shapes[_placed[upper].shape].connectors;
                     var bs = _shapes[_placed[bottom].shape].connectors;
                     for (int k = 0; k < ts.Length; k++) if (ts[k].type == ConnectorType.DropDown) dd = k;
                     for (int k = 0; k < bs.Length; k++) if (bs[k].type == ConnectorType.DropLanding) dl = k;
-                    if (dd < 0 || dl < 0 || ProcGrid.Partner(WorldOwner(top, dd), WorldDir(top, dd)) != WorldOwner(bottom, dl)) return 0;
-                    Link(top, dd, bottom, dl);
+                    if (dd < 0 || dl < 0 || ProcGrid.Partner(WorldOwner(upper, dd), WorldDir(upper, dd)) != WorldOwner(bottom, dl)) return 0;
+                    Link(upper, dd, bottom, dl);
                 }
 
                 // 3. Escaleras: de puerta a puerta, con un pasillo de una pieza detrás si sobra sitio.
@@ -252,6 +270,68 @@ namespace ProcGen
                     if (_inlineLeft > 0) ConnectInline(f, ca, ra, cb, rb, rng);
                 SideRooms(_inlineLeft, rng);
                 return 1;
+            }
+
+            /// <summary>
+            /// Sala del tesoro: en el piso más bajo, uno de los nudos más lejanos (saltos por la rejilla y las escaleras), que no sea la inicial ni
+            /// el pie o el final de una escalera (en ningún piso: el hueco de la escalera llega hasta ahí) y donde quepa con un pasillo
+            /// de 2 m o más hasta la sala más grande de al lado.
+            /// </summary>
+            void PlanTreasure(List<(int c, int r)>[] active, List<(int f, int ca, int ra, int cb, int rb)> stairsPlan, int lowestRooms, PcgRandom rng)
+            {
+                if (_pTreasure < 0) return;
+                int size = SizeCells(_shapes[_pTreasure]), biggest = 0;
+                foreach (int s in _pRooms) biggest = Mathf.Max(biggest, SizeCells(_shapes[s]));
+                foreach (var p in _pFragile) biggest = Mathf.Max(biggest, SizeCells(_shapes[p.top]));
+                int need = (size + biggest) / 2 + 4;
+                // Distancia en salas desde la entrada.
+                var hops = new int[_floorsPlan, _cols, _rows];
+                for (int f = 0; f < _floorsPlan; f++) for (int c = 0; c < _cols; c++) for (int r = 0; r < _rows; r++) hops[f, c, r] = -1;
+                var q = new List<(int f, int c, int r)> { (0, _cols / 2, _rows / 2) };
+                hops[0, _cols / 2, _rows / 2] = 0;
+                for (int i = 0; i < q.Count; i++)
+                {
+                    var (f, c, r) = q[i];
+                    void Visit(int f2, int c2, int r2)
+                    {
+                        if (hops[f2, c2, r2] >= 0) return;
+                        hops[f2, c2, r2] = hops[f, c, r] + 1;
+                        q.Add((f2, c2, r2));
+                    }
+                    foreach (var d in Dirs)
+                    {
+                        int nc = c + d.x, nr = r + d.z;
+                        if (nc < 0 || nr < 0 || nc >= _cols || nr >= _rows || _node[f, nc, nr] < 0 || _blockedEdge.Contains(EdgeKey(f, c, r, nc, nr))) continue;
+                        Visit(f, nc, nr);
+                    }
+                    foreach (var st in stairsPlan)
+                    {
+                        if (st.f == f && st.ca == c && st.ra == r) Visit(f + 1, st.cb, st.rb);
+                        if (st.f + 1 == f && st.cb == c && st.rb == r) Visit(f - 1, st.ca, st.ra);
+                    }
+                }
+                var cand = new List<(int f, int c, int r)>();
+                int max = 0;
+                for (int f = _floorsPlan - 1; f < _floorsPlan; f++)   // solo el más bajo
+                    foreach (var (c, r) in active[f])
+                    {
+                        if (_fixedNode[f, c, r] || hops[f, c, r] < 1) continue;
+                        bool stairs = false;
+                        foreach (var st in stairsPlan)
+                            if ((st.f == f || st.f + 1 == f) && ((st.ca == c && st.ra == r) || (st.cb == c && st.rb == r))) stairs = true;
+                        if (stairs) continue;
+                        if (c > 0 && _gx[c] - _gx[c - 1] < need) continue;
+                        if (c + 1 < _cols && _gx[c + 1] - _gx[c] < need) continue;
+                        if (r > 0 && _gz[r] - _gz[r - 1] < need) continue;
+                        if (r + 1 < _rows && _gz[r + 1] - _gz[r] < need) continue;
+                        cand.Add((f, c, r));
+                        max = Mathf.Max(max, hops[f, c, r]);
+                    }
+                cand.RemoveAll(k => hops[k.f, k.c, k.r] < Mathf.Max(1, max - 1));
+                if (cand.Count == 0) { TreasureOk = lowestRooms < 3; return; }   // con otro intento saldrá
+                var pick = cand[rng.Range(cand.Count)];
+                _node[pick.f, pick.c, pick.r] = _pTreasure;
+                _fixedNode[pick.f, pick.c, pick.r] = true;
             }
 
             /// <summary>Separación entre columnas o filas (celdas, par): 18-28 m, por corridorPercent.</summary>
@@ -304,7 +384,7 @@ namespace ProcGen
 
             int GrowWeight(int f, (int c, int r) k, bool[,] inList) =>
                 1 + (Touching(k, inList) >= 2 ? 2 : 0) + (LineDirs(f, k, inList) >= 2 ? 4 : 0)
-                + (f > 0 && _node[f - 1, k.c, k.r] >= 0 ? 3 : 0);   // encima de una sala: puede ser una sala que se hunde
+                + (f > 0 && _node[f - 1, k.c, k.r] >= 0 ? 3 : 0);   // debajo de una sala: puede ser una sala que se hunde
 
             /// <summary>
             /// Hacia cuántos lados podría salir un pasillo desde el nudo k: lados con alguna sala en su fila o columna (los pasillos
@@ -392,7 +472,7 @@ namespace ProcGen
 
             /// <summary>
             /// Escalera del piso f al f+1: de un nudo activo de f al nudo de al lado (en fila o columna), que será el primero del
-            /// piso de arriba. Cabe si entre las dos salas queda justo la escalera o la escalera y un pasillo (2 m o más).
+            /// piso de abajo. Cabe si entre las dos salas queda justo la escalera o la escalera y un pasillo (2 m o más).
             /// </summary>
             bool PlanStairs(int f, List<(int c, int r)> active, PcgRandom rng, out (int f, int ca, int ra, int cb, int rb) plan)
             {
@@ -431,7 +511,7 @@ namespace ProcGen
                 {
                     int nc = c + Dirs[d].x, nr = r + Dirs[d].z;
                     int dist = Dirs[d].x != 0 ? Mathf.Abs(_gx[nc] - _gx[c]) : Mathf.Abs(_gz[nr] - _gz[r]);
-                    // La sala de abajo puede encogerse (si no es la inicial) y la de arriba se elige para que quepa.
+                    // La sala de arriba puede encogerse (si no es la inicial) y la de abajo se elige para que quepa.
                     var aOptions = new List<int> { _node[f, c, r] };
                     if (!_fixedNode[f, c, r]) foreach (var s in _pRooms) if (!aOptions.Contains(s)) aOptions.Add(s);
                     foreach (int a in aOptions)
@@ -576,7 +656,7 @@ namespace ProcGen
             {
                 int si = _node[f, c, r];
                 int n = SizeCells(_shapes[si]);
-                var pos = new Vector3Int(_gx[c] - n / 2, f, _gz[r] - n / 2);
+                var pos = new Vector3Int(_gx[c] - n / 2, WorldY(f), _gz[r] - n / 2);
                 if (!Fits(si, pos, 0, true)) return false;
                 _nodeModule[f, c, r] = Place(si, pos, 0);
                 return true;
@@ -620,6 +700,7 @@ namespace ProcGen
                 return true;
             }
 
+            /// <summary>Escalera que baja de la sala (ca, ra) del nivel f a la (cb, rb) del siguiente.</summary>
             bool PlaceStairs(int f, int ca, int ra, int cb, int rb)
             {
                 int ma = _nodeModule[f, ca, ra], mb = _nodeModule[f + 1, cb, rb];
@@ -628,17 +709,17 @@ namespace ProcGen
                 if (da < 0 || db < 0) return false;
                 var sh = _shapes[_pStairs];
                 int cs = ConnByDir(sh, South), cn = ConnByDir(sh, North);
-                if (!AttachPose(ma, da, _pStairs, cs, out var pos, out int rot) || !Fits(_pStairs, pos, rot, true)) return false;
+                if (!AttachPose(ma, da, _pStairs, cn, out var pos, out int rot) || !Fits(_pStairs, pos, rot, true)) return false;
                 int idx = Place(_pStairs, pos, rot);
-                Link(ma, da, idx, cs);
-                // Arriba: directamente a la sala o con un pasillo de por medio.
-                var top = pos + ProcGrid.Rotate(sh.connectors[cn].owner, rot);
-                if (ProcGrid.Partner(top, ProcGrid.Rotate(sh.connectors[cn].dir, rot)) == WorldOwner(mb, db))
+                Link(ma, da, idx, cn);
+                // Abajo: directamente a la sala o con un pasillo de por medio.
+                var foot = pos + ProcGrid.Rotate(sh.connectors[cs].owner, rot);
+                if (ProcGrid.Partner(foot, ProcGrid.Rotate(sh.connectors[cs].dir, rot)) == WorldOwner(mb, db))
                 {
-                    Link(idx, cn, mb, db);
+                    Link(idx, cs, mb, db);
                     return true;
                 }
-                return PlaceRun(idx, cn, mb, db);
+                return PlaceRun(idx, cs, mb, db);
             }
 
             /// <summary>Pasillos del piso f: todo unido (árbol) y luego bucles con probabilidad loopChance.</summary>

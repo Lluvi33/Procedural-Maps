@@ -87,7 +87,6 @@ public static class VisibilitySetup
                 {
                     tl.torchIntensity = 6f;   // 2026-12-22
                     tl.torchRange = 18f;
-                    if (tl.ambientLighting <= 0.06f) tl.ambientLighting = 0.018f;
                     EditorUtility.SetDirty(tl);
                     notes.Add("antorcha 4/7 → 6/18 y ambiente algo más oscuro");
                 }

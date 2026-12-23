@@ -8,7 +8,8 @@ using UnityEngine.AI;
 /// unos 15 m; el jugador hace ruido al moverse de pie (agachado no), al atacar o al caer un objeto al suelo; el monstruo
 /// viene y te ataca; persecución de 10 s como mucho, y si te pierde de vista 3 s lo deja; merodea por el mapa").
 /// Estados:
-///   - Wander: va a sitios al azar del NavMesh (a ≤ <see cref="wanderRadius"/>) y se para un rato en cada uno.
+///   - Wander: ronda de sala en sala por su piso (<see cref="RoamMap"/>), a la que hace más que no va, y se para a mirar hacia donde hay
+///     espacio. Con <see cref="wanderRadius"/> < 15 (guardián, Dozer) se queda por su zona.
 ///   - Investigate: ha oído algo (<see cref="Noise"/>) a ≤ <see cref="hearingRadius"/> × lo fuerte que sea: va hasta allí,
 ///     mira alrededor y, si no ve a nadie, vuelve a merodear. Cada ruido nuevo cambia el destino (los pasos le guían).
 ///   - Chase: ve a un jugador (cono de <see cref="visionAngle"/>° y <see cref="visionRange"/> m, sin pared en medio) o le
@@ -512,6 +513,7 @@ public class MonsterAI : MonoBehaviour, IPushable
             Set(State.Wander);
             _pauseUntil = -1f;
             Goal = hit.position;
+            _strolling = false;
             _agent.SetDestination(hit.position);
             return;
         }
@@ -564,6 +566,7 @@ public class MonsterAI : MonoBehaviour, IPushable
         if (!_agent.enabled || !_agent.isOnNavMesh) return false;
         if (!NavMesh.SamplePosition(where, out var hit, 3f, NavMesh.AllAreas)) return false;
         Goal = hit.position;
+        _strolling = false;
         return _agent.SetDestination(hit.position);
     }
 
@@ -618,7 +621,9 @@ public class MonsterAI : MonoBehaviour, IPushable
                 {
                     if (_pauseUntil < 0f) _pauseUntil = now + Mathf.Lerp(wanderPause.x, wanderPause.y, (float)_rng.NextDouble());
                     else if (now >= _pauseUntil) { _pauseUntil = -1f; PickWander(); }
+                    else LookAround(1.1f, 110f);
                 }
+                else if (_strolling) Stroll();
                 break;
 
             case State.Suspicious:
@@ -631,7 +636,7 @@ public class MonsterAI : MonoBehaviour, IPushable
                 if (now > _searchEnd) { StopSearching(); break; }
                 if (!Arrived) break;
                 if (_lookUntil < 0f) _lookUntil = now + 1.6f;
-                transform.Rotate(0f, 110f * Time.deltaTime, 0f);
+                LookAround(0.7f, 190f);
                 if (now >= _lookUntil) { _lookUntil = -1f; NextSearch(); }
                 break;
 
@@ -653,7 +658,7 @@ public class MonsterAI : MonoBehaviour, IPushable
                 if (Arrived)
                 {
                     if (!_searching) { _searching = true; _stateStart = now; }
-                    transform.Rotate(0f, 90f * Time.deltaTime, 0f);   // mira alrededor
+                    LookAround(0.8f, 170f);
                     if (StateTime > searchTime) { Reason = "llega al ruido y no ve a nadie"; Set(State.Wander); }
                 }
                 break;
@@ -776,19 +781,125 @@ public class MonsterAI : MonoBehaviour, IPushable
         transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(d), degPerSec * Time.deltaTime);
     }
 
+    // ---- ronda (2026-12-23, el usuario: "los monstruos hacen un roam un poco raro")
+    // Antes: un punto cualquiera a 4-18 m, muchas veces pegado a una pared o justo por donde venía, y parado mirando a la nada.
+    readonly Dictionary<int, float> _visited = new Dictionary<int, float>();
+    int _homeDepth = -1, _stops;
+    bool _strolling;
+    float _nextLook;
+    Vector3 _lookDir;
+
     void PickWander()
     {
-        for (int i = 0; i < 8; i++)
+        if (wanderRadius >= 15f && Patrol()) return;
+        RoamNear();
+    }
+
+    /// <summary>
+    /// Ronda: alguna vez otro rincón de la misma sala; si no, la sala vecina a la que hace más que no va (así no da media vuelta).
+    /// Siempre en su piso: si ha acabado en otro persiguiendo a alguien, vuelve al suyo.
+    /// </summary>
+    bool Patrol()
+    {
+        var map = RoamMap.Current;
+        var here = map?.At(transform.position, out _);
+        if (here == null) return false;
+        if (_homeDepth < 0) _homeDepth = here.depth;
+        _visited[here.module] = Time.time;
+        if (here.depth != _homeDepth)
         {
-            float a = (float)_rng.NextDouble() * Mathf.PI * 2f, r = Mathf.Lerp(4f, wanderRadius, (float)_rng.NextDouble());
+            var back = map.At(transform.position, out _, _homeDepth);
+            return back != null && WalkToRoom(back);
+        }
+        if (!here.treasure && _stops == 0 && _rng.NextDouble() < 0.4 && WalkToRoom(here)) { _stops++; return true; }
+        _stops = 0;
+        var options = new List<(RoamMap.Room room, float last)>();
+        foreach (var r in here.next)
+            if (!r.treasure) options.Add((r, (_visited.TryGetValue(r.module, out float at) ? at : -1000f) + (float)_rng.NextDouble() * 20f));
+        options.Sort((a, b) => a.last.CompareTo(b.last));
+        foreach (var o in options) if (WalkToRoom(o.room)) { _visited[o.room.module] = Time.time; return true; }
+        return !here.treasure && WalkToRoom(here);
+    }
+
+    /// <summary>A un sitio despejado de esa sala: ni pegado a la pared ni en una puerta.</summary>
+    bool WalkToRoom(RoamMap.Room room)
+    {
+        var b = room.area.bounds;
+        for (int i = 0; i < 10; i++)
+        {
+            float hx = Mathf.Max(0f, b.extents.x - 1.4f), hz = Mathf.Max(0f, b.extents.z - 1.4f);
+            var p = new Vector3(b.center.x + ((float)_rng.NextDouble() * 2f - 1f) * hx, room.area.floorY, b.center.z + ((float)_rng.NextDouble() * 2f - 1f) * hz);
+            if (!NavMesh.SamplePosition(p, out var hit, 1f, NavMesh.AllAreas) || Mathf.Abs(hit.position.y - room.area.floorY) > 1.2f) continue;
+            if (Flat(hit.position - transform.position).magnitude < 2.5f && Mathf.Abs(hit.position.y - transform.position.y) < 2f) continue;
+            if (i < 7 && NavMesh.FindClosestEdge(hit.position, out var edge, NavMesh.AllAreas) && edge.distance < 0.7f) continue;
+            bool door = false;
+            foreach (var d in room.area.doors) if (Flat(d.pos - hit.position).magnitude < 2f) door = true;
+            if (door && i < 7) continue;
+            if (WalkPath(hit.position)) return true;
+        }
+        return false;
+    }
+
+    bool WalkPath(Vector3 to)
+    {
+        var path = new NavMeshPath();
+        if (!_agent.CalculatePath(to, path) || path.status != NavMeshPathStatus.PathComplete || !_agent.SetPath(path)) return false;
+        Goal = to;
+        _strolling = true;
+        return true;
+    }
+
+    /// <summary>Por su zona, sin cambiar de piso: mejor hacia delante, con espacio alrededor y sin dar un rodeo.</summary>
+    void RoamNear()
+    {
+        NavMeshPath best = null;
+        float bestScore = float.NegativeInfinity;
+        var goal = Vector3.zero;
+        for (int i = 0; i < 10; i++)
+        {
+            float a = (float)_rng.NextDouble() * Mathf.PI * 2f, r = Mathf.Lerp(3f, wanderRadius, (float)_rng.NextDouble());
             var p = transform.position + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * r;
-            if (!NavMesh.SamplePosition(p, out var hit, 3f, NavMesh.AllAreas) || Mathf.Abs(hit.position.y - transform.position.y) > 6f) continue;
+            if (!NavMesh.SamplePosition(p, out var hit, 2f, NavMesh.AllAreas) || Mathf.Abs(hit.position.y - transform.position.y) > 1.5f) continue;
+            var to = Flat(hit.position - transform.position);
+            if (to.magnitude < 2f) continue;
             var path = new NavMeshPath();
             if (!_agent.CalculatePath(hit.position, path) || path.status != NavMeshPathStatus.PathComplete) continue;
-            Goal = hit.position;
-            _agent.SetPath(path);
-            return;
+            float len = 0f;
+            for (int k = 1; k < path.corners.Length; k++) len += Vector3.Distance(path.corners[k - 1], path.corners[k]);
+            float space = NavMesh.FindClosestEdge(hit.position, out var edge, NavMesh.AllAreas) ? Mathf.Min(1.5f, edge.distance) : 1.5f;
+            float score = space + Vector3.Dot(to.normalized, transform.forward) * 0.8f - Mathf.Max(0f, len / to.magnitude - 1.4f) + (float)_rng.NextDouble() * 0.5f;
+            if (score > bestScore) { bestScore = score; best = path; goal = hit.position; }
         }
+        if (best == null || !_agent.SetPath(best)) return;
+        Goal = goal;
+        _strolling = true;
+    }
+
+    /// <summary>Paseando: en los giros cerrados frena y se vuelve, en vez de deslizarse de lado.</summary>
+    void Stroll()
+    {
+        var d = Flat(_agent.steeringTarget - transform.position);
+        float angle = d.sqrMagnitude > 0.04f ? Vector3.Angle(transform.forward, d) : 0f;
+        _agent.speed = wanderSpeed * SpeedScale * Mathf.Lerp(1f, 0.2f, Mathf.InverseLerp(40f, 120f, angle));
+    }
+
+    /// <summary>Parado: mira hacia donde hay espacio (puertas, el fondo de la sala), un rato a cada lado, en vez de dar vueltas como una peonza.</summary>
+    void LookAround(float hold, float degPerSec)
+    {
+        if (Time.time >= _nextLook || _lookDir == Vector3.zero)
+        {
+            _nextLook = Time.time + hold * Mathf.Lerp(0.8f, 1.5f, (float)_rng.NextDouble());
+            float best = -1f, from = (float)_rng.NextDouble() * 30f;
+            for (int i = 0; i < 12; i++)
+            {
+                var dir = Quaternion.Euler(0f, from + i * 30f, 0f) * Vector3.forward;
+                if (Vector3.Angle(dir, transform.forward) < 40f) continue;
+                float free = Physics.Raycast(transform.position + Vector3.up * 1.4f + dir * 0.6f, dir, out var hit, 10f, ~0, QueryTriggerInteraction.Ignore) ? hit.distance : 10f;
+                free *= 0.5f + (float)_rng.NextDouble();
+                if (free > best) { best = free; _lookDir = dir; }
+            }
+        }
+        Face(transform.position + _lookDir * 3f, degPerSec);
     }
 
     static readonly Collider[] Overlap = new Collider[32];

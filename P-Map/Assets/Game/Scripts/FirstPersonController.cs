@@ -16,8 +16,8 @@ public class FirstPersonController : MonoBehaviour, IPushable
     public float speedMultiplier = 1f;
     [Tooltip("Lo pone el objeto del encargo mientras lo llevas en brazos (2026-12-22). 1 = normal. Se multiplica con speedMultiplier.")]
     public float carrySpeedMultiplier = 1f;
-    [Tooltip("Llevando el objeto del encargo no se puede correr ni saltar.")]
-    public bool carryBlocksRun;
+    [Tooltip("Con el objeto del encargo en brazos se corre (más despacio), pero no se salta ni se desliza.")]
+    public bool carryHeavy;
     [Tooltip("Lo pone el entorno (agua de una sala que se inunda, 2026-12-22). 1 = normal.")]
     public float envSpeedMultiplier = 1f;
     [Tooltip("Controles invertidos (maldición Confusión).")]
@@ -28,12 +28,12 @@ public class FirstPersonController : MonoBehaviour, IPushable
     [Tooltip("Gasto por segundo corriendo (100 / 20 = 5 s de carrera seguida).")]
     public float runCost = 20f;
     public float jumpCost = 15f;
-    [Tooltip("Recuperación por segundo sin correr.")]
-    public float staminaRegen = 7f;   // 18 hasta el 2026-12-22 ("si corres infinito no tiene gracia"): se rellenaba en 5 s
+    [Tooltip("Recuperación por segundo sin correr, con la barra vacía y con la barra llena. Entre medias crece de forma exponencial: cuanta " +
+             "más te queda, más rápido se recarga (2026-12-23, petición: \"así castigas gastarla toda y beneficias al que la mantiene alta\"). " +
+             "Con 2,5 y 25: de vacía a la mitad, 12 s; de la mitad a llena, 4 s.")]
+    public float regenEmpty = 2.5f, regenFull = 25f;
     [Tooltip("Segundos sin correr antes de empezar a recuperar.")]
     public float regenDelay = 1.5f;
-    [Tooltip("Al vaciarla no se puede correr hasta tener esto.")]
-    public float recoverTo = 35f;
     [Tooltip("Lo pone el inventario (bendición Vigor: ×0,6 por objeto).")]
     public float staminaCostMultiplier = 1f;
     [Tooltip("Lo pone el inventario (Vigor: ×1,25 por objeto).")]
@@ -42,19 +42,20 @@ public class FirstPersonController : MonoBehaviour, IPushable
     float _stamina = -1f, _regenAt;
     /// <summary>Stamina actual (0 - maxStamina).</summary>
     public float Stamina { get { if (_stamina < 0f) _stamina = maxStamina; return _stamina; } }
-    /// <summary>Se ha vaciado y aún no ha recuperado 'recoverTo': no puede correr.</summary>
-    public bool Exhausted { get; private set; }
+    /// <summary>Barra vacía. No bloquea nada: en cuanto recupera algo se puede volver a correr.</summary>
+    public bool OutOfStamina => Stamina <= 0.01f;
+    /// <summary>Lo que recupera ahora por segundo: exponencial con lo llena que está la barra.</summary>
+    public float RegenRate => regenEmpty * Mathf.Pow(regenFull / Mathf.Max(0.01f, regenEmpty), Mathf.Clamp01(Stamina / maxStamina)) * staminaRegenMultiplier;
     public bool IsRunning { get; private set; }
-    bool _mustRelease;   // tras agotarse hay que soltar Shift: si no, arrancaba solo en cuanto recuperaba
+    bool _mustRelease;   // al vaciarla con Shift pulsado hay que volver a pulsarlo: si no, daría tirones corriendo un instante cada vez
 
     /// <summary>Gasta stamina (correr, saltar; público para los tests). Devuelve si había.</summary>
     public bool SpendStamina(float amount)
     {
         float cost = amount * staminaCostMultiplier;
-        if (Stamina <= 0f || Exhausted) return false;
+        if (OutOfStamina) return false;
         _stamina = Mathf.Max(0f, Stamina - cost);
         _regenAt = Time.time + regenDelay;
-        if (_stamina <= 0f) Exhausted = true;
         return true;
     }
 
@@ -62,8 +63,12 @@ public class FirstPersonController : MonoBehaviour, IPushable
     public void RegenStamina(float dt)
     {
         if (Time.time < _regenAt) return;
-        _stamina = Mathf.Min(maxStamina, Stamina + staminaRegen * staminaRegenMultiplier * dt);
-        if (Exhausted && _stamina >= recoverTo) Exhausted = false;
+        while (dt > 0f && Stamina < maxStamina)
+        {
+            float step = Mathf.Min(dt, 0.05f);   // a trozos: con un 'dt' grande sale lo mismo que fotograma a fotograma
+            _stamina = Mathf.Min(maxStamina, Stamina + RegenRate * step);
+            dt -= step;
+        }
     }
     public float jumpHeight = 1.1f;
     public float gravity = -20f;
@@ -127,6 +132,7 @@ public class FirstPersonController : MonoBehaviour, IPushable
     /// <summary>Golpe de cámara (grados: arriba, derecha) que vuelve solo: espadazos, golpes recibidos...</summary>
     public void Kick(float up, float right) => Body?.Kick(up, right);
 
+    BodySlip _slip;
     Vector3 _moveVel;              // velocidad horizontal con la que anda (sin empujones)
     Vector2 _look;                 // giro del ratón que falta por aplicar
     float _yawRate, _pitchRate, _fov, _slope, _fallSpeed;
@@ -335,7 +341,8 @@ public class FirstPersonController : MonoBehaviour, IPushable
         var mouse = Mouse.current;
         if (kb == null || mouse == null) return;
 
-        if (kb.escapeKey.wasPressedThisFrame) SetCursorLocked(false);
+        if (UiOpen) { }   // con la bolsa abierta el ratón es suyo
+        else if (kb.escapeKey.wasPressedThisFrame) SetCursorLocked(false);
         else if (mouse.leftButton.wasPressedThisFrame && Cursor.lockState != CursorLockMode.Locked) SetCursorLocked(true);
 
         bool dead = IsDead || IsDown;   // tirado en el suelo: como muerto, pero se levanta
@@ -357,10 +364,10 @@ public class FirstPersonController : MonoBehaviour, IPushable
             if (input.sqrMagnitude > 1f) input.Normalize();
             if (invertMovement) input = -input;
         }
-        // Correr gasta stamina; sin ella (o agotado) se anda.
-        if (Exhausted) _mustRelease = true;
-        else if (!kb.leftShiftKey.isPressed) _mustRelease = false;
-        IsRunning = !_mustRelease && !dead && !IsCrouching && !carryBlocksRun && kb.leftShiftKey.isPressed && input.sqrMagnitude > 0.01f && !Exhausted && Stamina > 0f;
+        // Correr gasta stamina; sin ella se anda. Vaciarla no castiga: solo tarda más en volver (RegenRate).
+        if (!kb.leftShiftKey.isPressed) _mustRelease = false;
+        else if (OutOfStamina) _mustRelease = true;
+        IsRunning = !_mustRelease && !dead && !IsCrouching && kb.leftShiftKey.isPressed && input.sqrMagnitude > 0.01f && !OutOfStamina;
         if (IsRunning) SpendStamina(runCost * Time.deltaTime);
         else RegenStamina(Time.deltaTime);
         _wish = transform.right * input.x + transform.forward * input.y;
@@ -374,7 +381,7 @@ public class FirstPersonController : MonoBehaviour, IPushable
         // Deslizarse: agacharse a la carrera.
         bool ducked = ctrl && !_wasCtrl;
         _wasCtrl = ctrl;
-        if (ducked && !dead && grounded && !IsSliding && !carryBlocksRun && slideDrag > 0f && !IsProne
+        if (ducked && !dead && grounded && !IsSliding && !carryHeavy && slideDrag > 0f && !IsProne
             && _moveVel.magnitude > walkSpeed * 1.2f && SpendStamina(slideCost))
         {
             IsSliding = true;
@@ -394,7 +401,7 @@ public class FirstPersonController : MonoBehaviour, IPushable
 
         if (grounded && _verticalSpeed < 0f) _verticalSpeed = -2f;
         if (Time.time - _jumpAt <= jumpGrace && Time.time - _groundedAt <= jumpGrace && !_jumping
-            && !dead && !IsCrouching && !carryBlocksRun && Stamina >= jumpCost * staminaCostMultiplier && !Exhausted)
+            && !dead && !IsCrouching && !carryHeavy && Stamina >= jumpCost * staminaCostMultiplier)
         {
             SpendStamina(jumpCost);
             _verticalSpeed = Mathf.Sqrt(jumpHeight * -2f * gravity);
@@ -406,6 +413,8 @@ public class FirstPersonController : MonoBehaviour, IPushable
         _verticalSpeed += gravity * pull * dt;
 
         Vector3 move = _moveVel * (Body != null && !IsSliding ? Body.Surge : 1f) + _push;
+        if (_slip == null && !TryGetComponent(out _slip)) _slip = gameObject.AddComponent<BodySlip>();
+        if (!dead) move = _slip.Steer(new Vector3(move.x, 0f, move.z), dt);   // los monstruos se rodean, no encierran
         _push = Vector3.MoveTowards(_push, Vector3.zero, pushDrag * (grounded ? 1f : 0.3f) * dt * Mathf.Max(1f, _push.magnitude));
         move.y = _verticalSpeed;
 
@@ -548,22 +557,29 @@ public class FirstPersonController : MonoBehaviour, IPushable
     public static float SlopeStick(Vector3 move, float slopeLimit) =>
         new Vector2(move.x, move.z).magnitude * Mathf.Tan(slopeLimit * Mathf.Deg2Rad);
 
-    static void SetCursorLocked(bool locked)
+    /// <summary>Hay una pantalla abierta que usa el ratón (<see cref="BagScreen"/>): un clic no lo vuelve a capturar.</summary>
+    public static bool UiOpen;
+
+    public static void SetCursorLocked(bool locked)
     {
         Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
         Cursor.visible = !locked;
     }
 
-    /// <summary>Barra de stamina encima de la barra de objetos (solo si no está llena; roja si está agotado).</summary>
+    /// <summary>Barra de stamina encima de la barra de objetos (solo si no está llena). El color dice lo rápido que se recarga: roja lento, verde rápido.</summary>
     void OnGUI()
     {
         if (!InputLocked || IsDead || Stamina >= maxStamina - 0.01f) return;
-        float w = 260f, x = (Screen.width - w) * 0.5f, y = Screen.height - 96f;
+        float w = 260f * Ui.S, x = (Screen.width - w) * 0.5f, y = Screen.height - 118f * Ui.S;
         var old = GUI.color;
         GUI.color = new Color(0f, 0f, 0f, 0.6f);
         GUI.DrawTexture(new Rect(x - 1f, y - 1f, w + 2f, 8f), Texture2D.whiteTexture);
-        GUI.color = Exhausted ? new Color(0.85f, 0.2f, 0.15f, 0.9f) : new Color(0.85f, 0.85f, 0.35f, 0.9f);
-        GUI.DrawTexture(new Rect(x, y, w * Stamina / maxStamina, 6f), Texture2D.whiteTexture);
+        float fill = Stamina / maxStamina;
+        var low = new Color(0.85f, 0.25f, 0.15f, 0.9f);
+        var mid = new Color(0.88f, 0.8f, 0.3f, 0.9f);
+        var high = new Color(0.45f, 0.85f, 0.4f, 0.9f);
+        GUI.color = fill < 0.5f ? Color.Lerp(low, mid, fill * 2f) : Color.Lerp(mid, high, fill * 2f - 1f);
+        GUI.DrawTexture(new Rect(x, y, w * fill, 6f), Texture2D.whiteTexture);
         GUI.color = old;
     }
 }

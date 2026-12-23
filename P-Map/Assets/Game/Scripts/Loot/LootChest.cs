@@ -3,7 +3,7 @@ using ProcGen;
 using UnityEngine;
 
 /// <summary>
-/// Cofre del mapa. Al colocarse (semilla) decide si lleva algo: 'itemChance' de que salga un objeto de 'pool'.
+/// Cofre del mapa. Al colocarse (semilla) decide si lleva algo: 'fillChance' de que salga un objeto de 'pool'.
 /// Con F se abre la tapa y, si lleva algo, aparece dentro. Otra F lo coge, mirando al objeto o a cualquier parte del cofre:
 /// no hay que acertar en algo de 6 cm. Abierto ya no se cierra.
 /// Tiene física (Rigidbody + Grabbable): se empuja, lo apartan las puertas y las explosiones; abierto y vacío se puede agarrar
@@ -19,8 +19,8 @@ public class LootChest : MonoBehaviour, IInteractable, IInteractHint, IPlacedPro
     public static event Action<LootChest, GameObject> Opened;
 
     public LootPool pool;
-    [Tooltip("Probabilidad de llevar algo (2026-12-16: 0,4; antes 0,25).")]
-    [Range(0f, 1f)] public float itemChance = 0.4f;
+    [Tooltip("Probabilidad de llevar algo. 2026-12-23 (\"demasiados items\"): 0,3; antes 0,4 en 'itemChance' (renombrado: el prefab lo tenía guardado).")]
+    [Range(0f, 1f)] public float fillChance = 0.3f;
     [Tooltip("Lo más largo que cabe dentro (m). Lo que mide más (el báculo) no sale en cofres.")]
     public float maxItemLength = 0.7f;
     [Tooltip("Tapa: gira en su X local (bisagra atrás).")]
@@ -40,7 +40,7 @@ public class LootChest : MonoBehaviour, IInteractable, IInteractHint, IPlacedPro
 
     public void OnPlaced(int seed)
     {
-        Content = LootPool.Roll(pool, itemChance, new PcgRandom((ulong)(uint)seed ^ 0xC0FFEEul), maxItemLength);
+        Content = LootPool.Roll(pool, fillChance, new PcgRandom((ulong)(uint)seed ^ 0xC0FFEEul), maxItemLength);
     }
 
     /// <summary>Lo que salió al abrirlo, si sigue dentro (nadie lo ha cogido ni se ha caído fuera).</summary>

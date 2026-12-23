@@ -108,6 +108,7 @@ public static class PlayerSetup
             eye.localPosition = new Vector3(0f, 1.6f, 0f);
             var sword = CreateSword(eye);
             var bar = eye.gameObject.AddComponent<SpellBar>();
+            bar.swordMode = true;   // esta prueba es del reparto con espada
 
             Health Dummy(Vector3 at)
             {

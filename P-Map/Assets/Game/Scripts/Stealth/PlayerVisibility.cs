@@ -56,7 +56,7 @@ public class PlayerVisibility : MonoBehaviour
     }
 
     void OnSwing(HandSword s, int hits) => _acted = Time.time;
-    void OnCast(SpellBar b, Spell s) => _acted = Time.time;
+    void OnCast(SpellBar b, Spell s) { if (s == null || !s.Quiet) _acted = Time.time; }
 
     void Update()
     {
@@ -137,11 +137,13 @@ public class PlayerVisibility : MonoBehaviour
         }
         if (State == Stance.Standing && seen < 0.02f && !hunted) return;
         if (_style == null) _style = new GUIStyle(GUI.skin.label) { fontSize = 14, alignment = TextAnchor.MiddleCenter };
+        _style.fontSize = Ui.Font(13f);
         string text = State == Stance.Hidden ? $"Escondido ({Spot.label})" : State == Stance.Prone ? "Tumbado" : State == Stance.Crouching ? "Agachado" : "";
-        if (Glowing && State != Stance.Standing) text += State == Stance.Hidden ? " · tu antorcha te delata y acabará prendiéndolo (R la guarda)" : " · tu luz te delata (R guarda la antorcha)";
+        if (Glowing && State != Stance.Standing) text += " · tu llama te delata";
+        else if (_hand != null && _hand.Ember) text += " · antorcha tapada";
         else if (Light < 0.3f && State != Stance.Standing) text += " · a oscuras";
-        float w = 160f, x = (Screen.width - w) * 0.5f, y = Screen.height - 146f;   // por encima del nombre del pergamino (SpellBar)
-        GUI.Label(new Rect(0f, y - 24f, Screen.width, 22f), text, _style);
+        float w = 160f * Ui.S, x = (Screen.width - w) * 0.5f, y = Screen.height - 128f * Ui.S;   // por encima del nombre del pergamino (SpellBar)
+        GUI.Label(new Rect(0f, y - 24f * Ui.S, Screen.width, 22f * Ui.S), text, _style);
         if (hunted) seen = 1f;
         if (seen < 0.02f) return;
         var old = GUI.color;

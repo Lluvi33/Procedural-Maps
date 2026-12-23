@@ -35,6 +35,12 @@ public class TorchLighting : MonoBehaviour
     [Tooltip("Ambient Lighting: luz donde no llega ningún fuego (energía lineal). 0,06 ≈ 6-8 % de una pared a 2 m de la antorcha. " +
              "Se escribe en TorchOnlyLighting.baseLight. 0 = negro total.")]
     [Range(0f, 0.3f)] public float ambientLighting = 0.018f;   // 2026-12-22: algo más oscuro (antes 0,03): los fuegos iluminan mucho más
+    [Tooltip("La misma luz cuando al jugador no le llega NINGUNA fuente (ni suya ni del mapa): los ojos se acostumbran. 2026-12-23, petición: " +
+             "\"cuando no hay ninguna fuente de luz es demasiado oscura; súbela un 2 %, identificar el entorno pero con mucha dificultad\". " +
+             "Con antorcha o cerca de un fuego no cambia nada.")]
+    [Range(0f, 0.3f)] public float darkLighting = 0.09f;   // medido en pantalla: +2 % de brillo (0,038 no se notaba)
+    [Tooltip("Segundos en acostumbrarse a la oscuridad.")]
+    [Min(0f)] public float adaptTime = 1.5f;
     [Tooltip("Si se desmarca, no toca la luz ambiente (la deja a TorchOnlyLighting).")]
     public bool controlAmbient = true;
 
@@ -46,13 +52,19 @@ public class TorchLighting : MonoBehaviour
     [Tooltip("Lo pone el entorno (2026-12-22: en una sala con gas la antorcha brilla algo más, aviso sutil). 1 = normal.")]
     public float intensityMultiplier = 1f;
 
+    /// <summary>Lo pone una corriente de aire (<see cref="WindVent"/>): la llama tiembla antes de apagarse. 1 = normal.</summary>
+    [System.NonSerialized] public float airMultiplier = 1f;
+
     TorchItem _applied;
     TorchFlame _flame;
     Light _light;
     float _oldIntensity, _oldRange, _oldStrength, _oldSurface, _oldMinDim;
     Color _oldColor;
     LightShadows _oldShadows;
-    float _appliedAmbient = -1f;
+    float _appliedAmbient = -1f, _dark;
+    PlayerVisibility _seen;
+    TorchOnlyLighting _only;
+    float Ambient => Mathf.Lerp(ambientLighting, Mathf.Max(ambientLighting, darkLighting), Mathf.SmoothStep(0f, 1f, _dark)) * ambientMultiplier;
 
     void Awake()
     {
@@ -81,17 +93,21 @@ public class TorchLighting : MonoBehaviour
         {
             if (_flame != null)
             {
-                _flame.baseIntensity = torchIntensity * intensityMultiplier;   // TorchFlame hace el parpadeo sobre esto
+                _flame.baseIntensity = torchIntensity * intensityMultiplier * airMultiplier;   // TorchFlame hace el parpadeo sobre esto
                 _flame.maxSurfaceLight = surfaceLight;
                 _flame.minDim = minDim;
             }
-            else _light.intensity = torchIntensity * intensityMultiplier;
+            else _light.intensity = torchIntensity * intensityMultiplier * airMultiplier;
             _light.range = Mathf.Max(1f, torchRange + rangeBonus);
             _light.color = torchColor;
             if (_light.shadows == LightShadows.None) _light.shadows = LightShadows.Soft;
             _light.shadowStrength = torchShadowStrength;
         }
-        if (controlAmbient && !Mathf.Approximately(_appliedAmbient, ambientLighting * ambientMultiplier)) ApplyAmbient();
+        if (!controlAmbient) return;
+        if (_seen == null && hand != null) _seen = PlayerVisibility.Of(hand.GetComponentInParent<FirstPersonController>());
+        bool dark = _seen != null && !_seen.Glowing && _seen.Light <= StealthSettings.Current.darkness + 0.01f;
+        _dark = Mathf.MoveTowards(_dark, dark ? 1f : 0f, Time.deltaTime / Mathf.Max(0.05f, dark ? adaptTime : 0.4f));
+        if (!Mathf.Approximately(_appliedAmbient, Ambient)) ApplyAmbient();
     }
 
     void Capture(TorchItem t)
@@ -131,9 +147,10 @@ public class TorchLighting : MonoBehaviour
 
     void ApplyAmbient()
     {
-        float amb = ambientLighting * ambientMultiplier;
+        float amb = Ambient;
         _appliedAmbient = amb;
-        var only = FindAnyObjectByType<TorchOnlyLighting>();
+        if (_only == null) _only = FindAnyObjectByType<TorchOnlyLighting>();
+        var only = _only;
         if (only != null)
         {
             only.baseLight = amb;

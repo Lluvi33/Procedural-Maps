@@ -51,7 +51,7 @@ public class PlayerNoise : MonoBehaviour
     public float loudnessMultiplier = 1f;
 
     void OnSwing(HandSword s, int hits) => Noise.Emit(transform.position + Vector3.up, attackLoudness * loudnessMultiplier, NoiseKind.Attack, gameObject, transform);
-    void OnCast(SpellBar b, Spell s) => Noise.Emit(transform.position + Vector3.up, attackLoudness * loudnessMultiplier, NoiseKind.Attack, gameObject, transform);
+    void OnCast(SpellBar b, Spell s) { if (s == null || !s.Quiet) Noise.Emit(transform.position + Vector3.up, attackLoudness * loudnessMultiplier, NoiseKind.Attack, gameObject, transform); }
 
     void Update()
     {

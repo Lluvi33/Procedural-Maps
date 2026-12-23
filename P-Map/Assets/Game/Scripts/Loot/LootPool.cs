@@ -18,6 +18,10 @@ public class LootPool : ScriptableObject
     }
 
     public List<Entry> entries = new List<Entry>();
+    [Tooltip("% del peso de los pergaminos que cuenta. 2026-12-23 (el usuario: \"demasiado pergamino\"): 40; eran más de un tercio de lo que salía.")]
+    [Range(0, 100)] public int scrollPercent = 40;
+
+    int Weight(Entry e) => e.prefab.GetComponent<SpellPickup>() != null ? e.weight * scrollPercent / 100 : e.weight;
 
     /// <summary>
     /// Uno al azar según los pesos (null si no hay nada). Solo entre los que miden como mucho 'maxLength' de largo
@@ -26,14 +30,15 @@ public class LootPool : ScriptableObject
     public GameObject Pick(PcgRandom rng, float maxLength = float.MaxValue)
     {
         int total = 0;
-        foreach (var e in entries) if (Fits(e, maxLength)) total += e.weight;
+        foreach (var e in entries) if (Fits(e, maxLength)) total += Weight(e);
         if (total <= 0) return null;
         int r = rng.Range(total);
         foreach (var e in entries)
         {
             if (!Fits(e, maxLength)) continue;
-            if (r < e.weight) return e.prefab;
-            r -= e.weight;
+            int w = Weight(e);
+            if (r < w) return e.prefab;
+            r -= w;
         }
         return null;
     }

@@ -158,7 +158,7 @@ public class HangingCagePlacer : MonoBehaviour, IGeneratedOrder
             foreach (var h in walls)
             {
                 cleat = h.point + h.normal * 0.03f;
-                if (WalkCheck.NearDoor(zones, cleat, 0.6f) || NearFire(cleat, 1.4f, b.MapRoot)) continue;
+                if (WalkCheck.NearDoor(zones, cleat, 0.6f) || NearFire(cleat, 1.4f, b.MapRoot) || NearFire(Vector3.Lerp(cleat, pulley, 0.5f), 0.9f, b.MapRoot) || NearFire(pulley, 0.9f, b.MapRoot)) continue;
                 // La cuerda no puede atravesar nada (un marco de puerta, otra cosa del mapa).
                 if (!WallSpots.Clear(pulley + (cleat - pulley).normalized * 0.1f, cleat + h.normal * 0.08f, root)) continue;
                 wall = h;

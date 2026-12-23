@@ -8,7 +8,7 @@ using UnityEngine.AI;
 /// Puerta de una sala sellada (2026-12-22; documento: "zonas secretas", "herramientas para cerraduras"):
 /// - <see cref="Mode.Key"/>: puerta de hierro con cerradura. Se abre con la llave (<see cref="KeyItem"/>), escondida en un mueble.
 /// - <see cref="Mode.Secret"/>: pared falsa que tapa el hueco. Pistas: sobresale un poco, cae polvo de su borde y suena hueca si
-///   le das con la espada. Se abre con una piedra suelta que hay al lado (<see cref="HiddenStone"/>).
+///   la golpeas o le aprietas la antorcha (<see cref="Tap"/>). Se abre con una piedra suelta que hay al lado (<see cref="HiddenStone"/>).
 /// Las dos se rompen con una explosión (un barril) o si el Brutus carga contra ellas.
 /// </summary>
 public class SealedDoor : MonoBehaviour, IInteractable, IInteractHint
@@ -90,6 +90,15 @@ public class SealedDoor : MonoBehaviour, IInteractable, IInteractHint
         }
         d.amount = 0f;
         return d;
+    }
+
+    /// <summary>La rozan con la antorcha: si es la pared falsa, suena hueco y cae polvo.</summary>
+    public void Tap(Vector3 at)
+    {
+        if (IsOpen || mode != Mode.Secret || Time.time < _nextKnock) return;
+        _nextKnock = Time.time + 1.2f;
+        SoundFX.Play(SoundFX.Slam, at, 0.3f, 0.6f, 12f);
+        for (int i = 0; i < 4; i++) Dust();
     }
 
     void Dust()

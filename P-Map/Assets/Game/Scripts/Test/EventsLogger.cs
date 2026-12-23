@@ -77,6 +77,7 @@ public class EventsLogger : MonoBehaviour, IGeneratedOrder
         _builder.Generated += OnGenerated;
         Application.logMessageReceived += OnUnityLog;
         WindGust.Finished += OnGust;
+        DoorDraft.Finished += OnDraft;
         LootChest.Opened += OnChest;
         SearchSpot.Opened += OnSpot;
         Furniture.Broken += OnCrate;
@@ -92,6 +93,7 @@ public class EventsLogger : MonoBehaviour, IGeneratedOrder
         if (_builder != null) _builder.Generated -= OnGenerated;
         Application.logMessageReceived -= OnUnityLog;
         WindGust.Finished -= OnGust;
+        DoorDraft.Finished -= OnDraft;
         LootChest.Opened -= OnChest;
         SearchSpot.Opened -= OnSpot;
         Furniture.Broken -= OnCrate;
@@ -278,7 +280,7 @@ public class EventsLogger : MonoBehaviour, IGeneratedOrder
     void Settings()
     {
         PlaytestLog.Write("AJUSTES", $"Salas: {_events.trapRooms.x}-{_events.trapRooms.y} trampa (separadas ≥ {_events.dangerSpacing} módulos), {_events.gasRooms} gas, altar {_events.altar}, biblioteca {_events.library} ({_events.libraryScrolls} pergaminos), " +
-                                     $"≥ {_events.minHops} saltos. {_events.Vents.Count} respiradero(s): viento cada {_events.windPeriod.x:0}-{_events.windPeriod.y:0} s con el jugador a ≤ {_events.windNear:0} m.");
+                                     $"≥ {_events.minHops} saltos. {DoorDraft.All.Count} puerta(s) con corriente al abrirlas, {_events.Vents.Count} respiradero(s).");
         if (_events.Traps.Count > 0)
         {
             var t = _events.Traps[0];
@@ -287,9 +289,9 @@ public class EventsLogger : MonoBehaviour, IGeneratedOrder
         if (_events.Gases.Count > 0)
         {
             var g = _events.Gases[0];
-            PlaytestLog.Write("AJUSTES", $"Gas: por distancia a la fuga; se nota a {g.Outer:0.0} m, chisporrotea a {Mathf.Lerp(g.Outer, g.Core, g.sputterFrom):0.0} m, explota a {g.Core:0.0} m, daño {g.damage}.");
+            PlaytestLog.Write("AJUSTES", $"Gas: se nota desde medio camino a la siguiente sala (hasta {g.Outer:0.0} m de la puerta), explota con fuego dentro, daño {g.damage}; se desactiva con la válvula.");
         }
-        if (_fpc != null) PlaytestLog.Write("AJUSTES", $"Jugador: anda a {_fpc.walkSpeed} m/s, corre a {_fpc.runSpeed} (stamina {_fpc.maxStamina:0}: {_fpc.maxStamina / _fpc.runCost:0.0} s seguidos, recupera {_fpc.staminaRegen}/s tras {_fpc.regenDelay} s), vida {(_hp != null ? _hp.max : 0f):0}.");
+        if (_fpc != null) PlaytestLog.Write("AJUSTES", $"Jugador: anda a {_fpc.walkSpeed} m/s, corre a {_fpc.runSpeed} (stamina {_fpc.maxStamina:0}: {_fpc.maxStamina / _fpc.runCost:0.0} s seguidos, recupera de {_fpc.regenEmpty}/s vacía a {_fpc.regenFull}/s llena, tras {_fpc.regenDelay} s), vida {(_hp != null ? _hp.max : 0f):0}.");
     }
 
     void Hook(Transform p)
@@ -337,6 +339,13 @@ public class EventsLogger : MonoBehaviour, IGeneratedOrder
                 PlaytestLog.Write("GAS", $"La explosión hace {d.amount:0} al jugador, a {RoomArea.Flat(h.transform.position - s.gas.Room.Center).magnitude:0.0} m del centro. Vida {h.Current:0}/{h.max:0}.");
     }
 
+    void OnDraft(bool hit, bool torch)
+    {
+        _gusts++;
+        if (hit) _gustsHit++;
+        if (torch) _gustsTorch++;
+    }
+
     void OnGust(WindGust g)
     {
         _gusts++;
@@ -357,8 +366,8 @@ public class EventsLogger : MonoBehaviour, IGeneratedOrder
             if (_hand == null || !_hand.IsHolding || !_hand.Current.IsLit) _dark += dt;
             if (_fpc != null && _fpc.IsCrouching) _crouched += dt;
             if (_fpc != null && _fpc.IsRunning) _ran += dt;
-            if (_fpc != null && _fpc.Exhausted && !_wasExhausted) _exhausted++;
-            _wasExhausted = _fpc != null && _fpc.Exhausted;
+            if (_fpc != null && _fpc.OutOfStamina && !_wasExhausted) _exhausted++;
+            _wasExhausted = _fpc != null && _fpc.OutOfStamina;
         }
         _tick -= dt;
         if (_tick > 0f) return;
@@ -466,34 +475,40 @@ public class EventsLogger : MonoBehaviour, IGeneratedOrder
     void StepGas(GasStat s)
     {
         var g = s.gas;
-        float d = g.DistanceToLeak(_player.position);
-        bool inside = d < g.Outer;   // desde donde se nota (también acercándose a la puerta)
+        float d = g.Reach(_player.position + Vector3.up * 0.5f, out float warn);   // metros andando a su puerta; 0 = dentro
+        bool inside = d < warn;   // desde donde se nota
         if (inside && !s.inside)
         {
             s.entries++;
             s.since = Time.time;
             s.max = 0f;
             s.min = d;
-            PlaytestLog.Write("GAS", $"Se acerca al gas ({g.Room.module}), antorcha {(TorchLit ? "ENCENDIDA" : "apagada")}{(g.Spent ? ", gas ya gastado" : "")}.");
+            PlaytestLog.Write("GAS", $"Se acerca al gas ({g.Room.module}), antorcha {TorchState}{(g.Spent ? ", gas ya gastado" : "")}.");
         }
         if (inside) s.min = Mathf.Min(s.min, d);
+        if (g.Spent && !s.spent && g.Disarmed)
+        {
+            s.spent = true;
+            PlaytestLog.Write("GAS", $"Desactivada {Time.time - s.since:0.0} s después de empezar a notarla. Vida {(_hp != null ? _hp.Current : 0f):0}.");
+        }
         if (g.Spent && !s.spent)
         {
             s.spent = true;
-            PlaytestLog.Write("GAS", $"Explota por {g.Cause}. Jugador a {(float.IsInfinity(d) ? "más de 5 m de la sala" : $"{d:0.0} m de la fuga")}" +
+            PlaytestLog.Write("GAS", $"Explota por {g.Cause}. Jugador a {(float.IsInfinity(d) ? "lejos de la sala" : d <= 0f ? "dentro" : $"{d:0.0} m de la puerta")}" +
                                      (inside ? $", {Time.time - s.since:0.0} s después de empezar a notarlo" : "") + $". Vida {(_hp != null ? _hp.Current : 0f):0}. {_fps:0} FPS.");
         }
-        if (inside && TorchLit) s.max = Mathf.Max(s.max, Mathf.InverseLerp(g.Outer, g.Core, d));
+        if (inside && TorchLit) s.max = Mathf.Max(s.max, 1f - d / warn);
         if (!inside && s.inside && !s.spent)
         {
             bool sput = s.max >= g.sputterFrom;
             if (sput) s.sputters++;
-            PlaytestLog.Write("GAS", $"Se aleja del gas a los {Time.time - s.since:0.0} s. Lo más cerca de la fuga: {s.min:0.0} m (explota a {g.Core:0.0}). " +
+            PlaytestLog.Write("GAS", $"Se aleja del gas a los {Time.time - s.since:0.0} s. Lo más cerca de la puerta: {(s.min <= 0f ? "entró" : $"{s.min:0.0} m")}. " +
                                      (s.max <= 0f ? "Sin fuego." : sput ? $"La antorcha chisporroteó (hasta el {s.max * 100f:0} %) y se apartó." : "La antorcha solo brilló más."));
         }
         s.inside = inside;
     }
 
+    string TorchState => TorchLit ? "ENCENDIDA" : _hand != null && _hand.Ember ? "tapada" : "apagada";
     bool TorchLit => _hand != null && _hand.IsHolding && _hand.Current.IsLit;
 
     // ------------------------------------------------------------------ marca (F4)
@@ -521,7 +536,7 @@ public class EventsLogger : MonoBehaviour, IGeneratedOrder
         PlaytestLog.Write("MARCA", $"{shot} · {p:F1}, módulo {_builder.ModuleIndexAt(p)} · mira {look} · vida {(_hp != null ? _hp.Current : 0f):0} · antorcha {(TorchLit ? "encendida" : "apagada")} · " +
                                    $"velocidad {(_fpc != null ? RoomArea.Flat(_fpc.Velocity).magnitude : 0f):0.0} m/s · lleva {(_grabber != null && _grabber.Held != null ? _grabber.Held.name : "nada")} · {_fps:0} FPS");
         foreach (var s in _traps) if (s.trap != null && s.trap.Current == TrapRoom.Phase.Active) PlaytestLog.Write("MARCA", $"  trampa {s.trap.kind}: {s.trap.Status(p)}");
-        foreach (var s in _gases) if (s.gas != null && s.inside) PlaytestLog.Write("MARCA", $"  gas: cercanía {s.gas.Closeness * 100f:0} %, a {s.gas.DistanceToLeak(p):0.0} m de la fuga, gastado {(s.gas.Spent ? "sí" : "no")}");
+        foreach (var s in _gases) if (s.gas != null && s.inside) PlaytestLog.Write("MARCA", $"  gas: cercanía {s.gas.Closeness * 100f:0} %, a {s.gas.Reach(p + Vector3.up * 0.5f, out _):0.0} m de la puerta, gastado {(s.gas.Spent ? "sí" : "no")}");
         foreach (var a in MonsterAI.All)
             if (a != null && (a.transform.position - p).magnitude < 20f)
                 PlaytestLog.Write("MARCA", $"  {a.name} {a.Current} a {(a.transform.position - p).magnitude:0.0} m, vida {a.Health.Current:0} ({a.Reason})");
@@ -551,7 +566,7 @@ public class EventsLogger : MonoBehaviour, IGeneratedOrder
         void W(string s) => PlaytestLog.Write("EXPEDICIÓN", s);
         W($"═════ {_run}: {result} en {time / 60f:0.0} min ═════");
         W($"  Módulos visitados {_visited.Count}/{(_builder.CurrentLayout != null ? _builder.CurrentLayout.modules.Count : 0)} · bolsa {_bag} oro ({_bagItems} objetos) · vida mínima {_minHp:0} · " +
-          $"sin antorcha encendida {_dark / time * 100f:0} % · agachado {_crouched / time * 100f:0} % · corriendo {_ran / time * 100f:0} %, agotado {_exhausted} vez/veces");
+          $"sin antorcha encendida {_dark / time * 100f:0} % · agachado {_crouched / time * 100f:0} % · corriendo {_ran / time * 100f:0} %, stamina a cero {_exhausted} vez/veces");
         W($"  Objetivo {_objective ?? "-"}: " + (_firstPick < 0f ? "no lo coge" : $"lo coge a los {_firstPick:0} s; en brazos {_carryTime:0} s, {_carryDist:0} m ({_carryDist / Mathf.Max(0.1f, _carryTime):0.0} m/s), se suelta {_drops} vez/veces"));
         foreach (var s in _traps)
             W($"  Trampa {(s.trap != null ? s.trap.kind.ToString() : "?")}: " + (s.triggeredAt < 0f ? $"no entra ({s.passes} pase(s) por la puerta)" : s.escapedAt >= 0f ? $"sale a los {s.escapedAt:0} s, {s.damage:0} de daño" : s.died ? "muere dentro" : "no llega a salir") +

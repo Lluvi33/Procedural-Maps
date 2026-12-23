@@ -456,7 +456,8 @@ public class DungeonMap : MonoBehaviour
         }
         GUI.EndGroup();
 
-        string title = floor == 0 ? "Planta de entrada" : $"Planta {floor}";
+        int depth = b.CurrentLayout != null && b.CurrentLayout.modules.Count > 0 ? b.CurrentLayout.modules[0].cell.y - floor : 0;
+        string title = depth <= 0 ? "Entrada" : $"Piso {depth}";
         GUI.Label(new Rect(paper.x + 20f, paper.y + 6f, 400f, 24f), title + (RevealAll ? "  (todo descubierto · F2)" : ""), _label);
     }
 

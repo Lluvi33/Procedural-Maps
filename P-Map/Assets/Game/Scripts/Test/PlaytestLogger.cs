@@ -74,7 +74,7 @@ public class PlaytestLogger : MonoBehaviour
         _room = -1;
         foreach (var s in _all) s.firstSeen = -1f;
         Hook();
-        PlaytestLog.Write("MAPA", $"Mapa {_runs}: semilla {b.seed}, {b.Instances.Count} módulos, {b.settings.floors} piso(s), hash {b.CurrentHash:X8}.");
+        PlaytestLog.Write("MAPA", $"Mapa {_runs}: semilla {b.seed}, {b.Instances.Count} módulos, {b.CurrentLayout.MaxDepth()} piso(s) bajo la entrada, hash {b.CurrentHash:X8}.");
     }
 
     void Hook()
@@ -150,7 +150,7 @@ public class PlaytestLogger : MonoBehaviour
     void OnPlayerRevived(Health h) => PlaytestLog.Write("JUGADOR", "Revive.");
 
     void OnCast(SpellBar bar, Spell s) =>
-        PlaytestLog.Write("PERGAMINO", $"Usa {s.displayName} (le quedan {bar.Total(s)}) en {Where(_player.position)}.");
+        PlaytestLog.Write(s is PotionSpell ? "POCIÓN" : "PERGAMINO", $"Usa {s.displayName}{(bar.Burning ? ", quemado con la antorcha" : bar.OtherFire != null ? $", quemado en {bar.OtherFire.name}" : "")} (le quedan {bar.Total(s)}) en {Where(_player.position)}.");
 
     // ------------------------------------------------------------------ monstruos
 

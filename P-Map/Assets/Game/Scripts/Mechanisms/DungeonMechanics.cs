@@ -250,8 +250,11 @@ public class DungeonMechanics : MonoBehaviour, IGeneratedOrder
     int Mimics(MapBuilder b, PcgRandom rng)
     {
         var chests = new List<LootChest>();
+        // En los pisos sin monstruos, los cofres son cofres.
+        var spawner = b.GetComponent<MonsterSpawner>();
+        int calm = spawner != null && spawner.WantOn(b.CurrentLayout, 0) >= 0 ? spawner.firstFloor : 0;
         foreach (var c in b.MapRoot.GetComponentsInChildren<LootChest>())
-            if (b.ModuleIndexAt(c.transform.position) > 0) chests.Add(c);
+            if (b.ModuleIndexAt(c.transform.position) is int cm && cm > 0 && b.CurrentLayout.Depth(cm) >= calm) chests.Add(c);
         var chosen = new List<LootChest>();
         foreach (var c in chests) if (rng.Range(1000) < mimicChance * 1000f) chosen.Add(c);
         if (chosen.Count == 0 && chests.Count >= mimicAtLeastWith) chosen.Add(chests[rng.Range(chests.Count)]);

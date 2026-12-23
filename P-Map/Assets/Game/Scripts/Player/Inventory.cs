@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 /// <summary>
 /// Bolsa del jugador (2026-12-16, de la guía, sección 4; andamio de pruebas: el inventario de verdad es de Jordi).
@@ -9,7 +8,8 @@ using UnityEngine.InputSystem;
 ///   segundos"): cada objeto ocupa según su tamaño (lo más largo de su caja: &lt; 0,45 m = 1, &lt; 0,8 = 2, &lt; 1,1 = 3, más = 4).
 /// - Peso: por encima de <see cref="comfortableWeight"/> kg vas más lento (hasta −35 %).
 /// - Lo bendito y lo maldito (<see cref="ItemEffects"/>) actúa mientras está en la bolsa y se acumula (con topes).
-/// - I abre la bolsa, ↑/↓ eligen, X suelta lo elegido delante de ti (lo maldito de Avaricia no se suelta).
+/// - Se maneja en <see cref="BagScreen"/> (I). Lo maldito de Avaricia no se suelta. Las pociones no entran aquí: van a la barra de
+///   acción (<see cref="PotionSpell"/>).
 /// Lo cogido se guarda como una copia desactivada del objeto (al soltarlo vuelve al mundo tal cual). Lo usa la expedición
 /// (<see cref="Expedition"/>): su bolsa es esta. Va en la raíz del jugador.
 /// </summary>
@@ -53,9 +53,6 @@ public class Inventory : MonoBehaviour
     TorchLighting _torch;
     float _baseMax = -1f, _protReady, _clumsyAt;
     int _sel;
-    string _msg;
-    float _msgUntil;
-    GUIStyle _style;
 
     void OnEnable()
     {
@@ -95,9 +92,29 @@ public class Inventory : MonoBehaviour
     static bool CanTake(LootItem item, Interactor who)
     {
         var inv = who != null ? who.GetComponentInParent<Inventory>() : null;
-        if (inv == null || inv.Fits(item)) return true;
-        inv.Say($"La bolsa está llena ({inv.Used}/{inv.capacity}): {item.displayName} ocupa {SizeOf(item)}");
+        if (inv == null) return true;
+        if (IsPotion(item) && inv.Bar != null)
+        {
+            if (inv.Bar.CanAdd(PotionSpell.Healing)) return true;
+            inv.Say("No caben más cosas distintas en la barra", ItemIcons.Of(item.itemId));
+            return false;
+        }
+        if (inv.Fits(item)) return true;
+        inv.Say($"No cabe: {item.displayName}", ItemIcons.Of(item.itemId), $"Ocupa {SizeOf(item)} y quedan {inv.capacity - inv.Used} huecos");
         return false;
+    }
+
+    public static bool IsPotion(LootItem it) => it != null && it.itemId == "potion";
+    SpellBar _bar;
+    public SpellBar Bar => _bar != null ? _bar : (_bar = GetComponentInChildren<SpellBar>(true));
+
+    /// <summary>Una poción va a la barra de acción. Devuelve si lo era y ha ido.</summary>
+    public bool TakePotion(LootItem it)
+    {
+        if (!IsPotion(it) || Bar == null || !Bar.Add(PotionSpell.Healing)) return false;
+        Say(PotionSpell.Healing.displayName, ItemIcons.Of("potion"), "Clic der. sacarla · clic izq. beber");
+        PlaytestLog.Write("POCIÓN", $"Coge una poción. Tiene {Bar.Total(PotionSpell.Healing)}.");
+        return true;
     }
 
     public static int SizeOf(LootItem it)
@@ -126,14 +143,16 @@ public class Inventory : MonoBehaviour
         _items.Add(e);
         Recompute();
         string fx = e.effect == ItemEffect.None ? "" : $" — {(ItemEffects.IsBlessing(e.effect) ? "bendito" : "maldito")}: {ItemEffects.Name(e.effect)} ({ItemEffects.Describe(e.effect)})";
-        Say($"{e.name}{fx}");
+        Say(e.name, ItemIcons.Of(it.itemId),
+            e.effect != ItemEffect.None ? $"{ItemEffects.Name(e.effect)}: {ItemEffects.Describe(e.effect)}" : $"{e.value} oro", e.effect);
         PlaytestLog.Write("BOLSA", $"Coge {e.name} ({e.size} huecos, {e.mass:0.0} kg, {e.value} oro{fx}). Bolsa {Used}/{capacity}, {Weight:0.0} kg.");
         Changed?.Invoke(this);
         return e;
     }
 
     /// <summary>Suelta el objeto 'i' delante (vuelve al mundo). Lo de Avaricia no, salvo 'forced'.</summary>
-    public bool Drop(int i, bool forced = false)
+    /// <param name="spread">Al soltar varios seguidos: cada uno en un sitio algo distinto, que no salgan unos dentro de otros.</param>
+    public bool Drop(int i, bool forced = false, bool spread = false)
     {
         if (i < 0 || i >= _items.Count) return false;
         var e = _items[i];
@@ -144,6 +163,7 @@ public class Inventory : MonoBehaviour
         var pos = eye + fwd * 0.8f;
         if (Physics.Raycast(eye, fwd, out var hit, 1f, ~0, QueryTriggerInteraction.Ignore) && !hit.collider.transform.IsChildOf(transform))
             pos = hit.point - fwd * 0.3f;
+        if (spread) pos += cam.right * UnityEngine.Random.Range(-0.3f, 0.3f) + Vector3.up * UnityEngine.Random.Range(-0.1f, 0.25f);
         Transform parent = null;
         var b = FindAnyObjectByType<ProcGen.MapBuilder>();
         if (b != null) { int m = b.ModuleIndexAt(transform.position + Vector3.up * 0.3f); parent = m >= 0 ? b.Instances[m].transform : b.MapRoot; }
@@ -152,12 +172,47 @@ public class Inventory : MonoBehaviour
         e.stored.SetActive(true);
         var rb = e.stored.GetComponent<Rigidbody>();
         if (rb != null) rb.linearVelocity = fwd * 1.5f + (_fpc != null ? _fpc.Velocity : Vector3.zero);
-        _items.RemoveAt(i);
-        _sel = Mathf.Clamp(_sel, 0, Mathf.Max(0, _items.Count - 1));
-        Recompute();
+        Remove(i);
         PlaytestLog.Write("BOLSA", $"Suelta {e.name}. Bolsa {Used}/{capacity}.");
         Changed?.Invoke(this);
         return true;
+    }
+
+    /// <summary>Quita el objeto de la lista, con lo elegido siguiendo en su sitio.</summary>
+    void Remove(int i)
+    {
+        _items.RemoveAt(i);
+        if (i < _sel) _sel--;
+        _sel = Mathf.Clamp(_sel, 0, Mathf.Max(0, _items.Count - 1));
+        Recompute();
+    }
+
+    // ------------------------------------------------------------------ gestión
+
+    public void Select(int i) => _sel = Mathf.Clamp(i, 0, Mathf.Max(0, _items.Count - 1));
+
+    /// <summary>Ordena (lo que empata se queda como estaba) sin perder lo elegido.</summary>
+    public void Sort(Comparison<Entry> by)
+    {
+        var sel = Selected >= 0 ? _items[Selected] : null;
+        var old = new List<Entry>(_items);
+        _items.Sort((a, b) => { int c = by(a, b); return c != 0 ? c : old.IndexOf(a).CompareTo(old.IndexOf(b)); });
+        if (sel != null) _sel = _items.IndexOf(sel);
+        Changed?.Invoke(this);
+    }
+
+    /// <summary>Mueve esos objetos justo antes (o después) del que está en 'target'.</summary>
+    public void Move(List<int> from, int target, bool after)
+    {
+        if (target < 0 || target >= _items.Count || from.Contains(target)) return;
+        var goal = _items[target];
+        var sel = Selected >= 0 ? _items[Selected] : null;
+        var moved = new List<Entry>();
+        foreach (int i in from) if (i >= 0 && i < _items.Count) moved.Add(_items[i]);
+        _items.RemoveAll(moved.Contains);
+        _items.InsertRange(_items.IndexOf(goal) + (after ? 1 : 0), moved);
+        if (sel != null) _sel = _items.IndexOf(sel);
+        Changed?.Invoke(this);
     }
 
     /// <summary>Vacía la bolsa (entrega, muerte, mapa nuevo): lo de dentro desaparece.</summary>
@@ -253,65 +308,17 @@ public class Inventory : MonoBehaviour
             }
         }
         else _clumsyAt = 0f;
-
-        var kb = Keyboard.current;
-        if (kb == null || dead || !FirstPersonController.InputLocked) return;
-        if (kb.iKey.wasPressedThisFrame) IsOpen = !IsOpen;
-        if (!IsOpen || _items.Count == 0) return;
-        if (kb.upArrowKey.wasPressedThisFrame) _sel = (_sel - 1 + _items.Count) % _items.Count;
-        if (kb.downArrowKey.wasPressedThisFrame) _sel = (_sel + 1) % _items.Count;
-        if (kb.xKey.wasPressedThisFrame) Drop(_sel);
     }
 
-    public void Say(string m)
-    {
-        _msg = m;
-        _msgUntil = Time.time + 3.5f;
-    }
+    /// <summary>Un aviso en pantalla (lo dibuja <see cref="BagScreen"/>).</summary>
+    public class Notice { public string text, detail; public Texture icon; public ItemEffect effect; public float until; }
+    readonly List<Notice> _notices = new List<Notice>();
+    public IReadOnlyList<Notice> Notices => _notices;
 
-    // ------------------------------------------------------------------ pantalla
-
-    void OnGUI()
+    public void Say(string m, Texture icon = null, string detail = null, ItemEffect effect = ItemEffect.None)
     {
-        if (!FirstPersonController.InputLocked && !IsOpen) return;
-        if (_style == null)
-        {
-            _style = new GUIStyle(GUI.skin.label) { fontSize = 13, richText = true };
-            _style.normal.textColor = Color.white;
-        }
-        float y = Screen.height - 120f;
-        string slow = SpeedMultiplier < 0.99f || SpeedMultiplier > 1.01f ? $" · velocidad ×{SpeedMultiplier:0.00}" : "";
-        Shadow(new Rect(14f, y, 600f, 20f), $"Bolsa {Used}/{capacity} · {Weight:0.0} kg · {Value} oro{slow}   <color=#aaaaaa>[I]</color>");
-        if (_msg != null && Time.time < _msgUntil) Shadow(new Rect(14f, y - 22f, 900f, 20f), _msg);
-        if (!IsOpen) return;
-        const int rows = 16;   // las que se ven; la lista sigue a lo elegido
-        int shown = Mathf.Min(rows, _items.Count), first = Mathf.Clamp(Selected - rows / 2, 0, Mathf.Max(0, _items.Count - rows));
-        float h = 26f + Mathf.Max(1, shown) * 20f + 24f;
-        var r = new Rect(14f, y - 30f - h, 520f, h);
-        var old = GUI.color;
-        GUI.color = new Color(0f, 0f, 0f, 0.75f);
-        GUI.DrawTexture(r, Texture2D.whiteTexture);
-        GUI.color = old;
-        Shadow(new Rect(r.x + 8f, r.y + 4f, 500f, 20f), "<b>Bolsa</b>   ↑/↓ elegir · X soltar · I cerrar");
-        if (_items.Count == 0) Shadow(new Rect(r.x + 8f, r.y + 26f, 500f, 20f), "<color=#888888>(vacía)</color>");
-        if (_items.Count > rows) Shadow(new Rect(r.x + 8f, r.yMax - 22f, 500f, 20f), $"<color=#888888>{first + 1}-{first + shown} de {_items.Count}</color>");
-        for (int i = first; i < first + shown; i++)
-        {
-            var e = _items[i];
-            string fx = e.effect == ItemEffect.None ? "" :
-                ItemEffects.IsBlessing(e.effect) ? $"  <color=#ffd35a>bendito: {ItemEffects.Name(e.effect)} ({ItemEffects.Describe(e.effect)})</color>"
-                                                  : $"  <color=#c07bff>maldito: {ItemEffects.Name(e.effect)} ({ItemEffects.Describe(e.effect)})</color>";
-            string sel = i == _sel ? "▶ " : "   ";
-            Shadow(new Rect(r.x + 8f, r.y + 26f + (i - first) * 20f, 510f, 20f), $"{sel}{e.name}  <color=#aaaaaa>{e.size} {(e.size == 1 ? "hueco" : "huecos")} · {e.mass:0.0} kg · {e.value} oro</color>{fx}");
-        }
-    }
-
-    void Shadow(Rect r, string text)
-    {
-        var c = _style.normal.textColor;
-        _style.normal.textColor = Color.black;
-        GUI.Label(new Rect(r.x + 1, r.y + 1, r.width, r.height), text, _style);
-        _style.normal.textColor = c;
-        GUI.Label(r, text, _style);
+        _notices.RemoveAll(n => n.until <= Time.time || (n.text == m && n.detail == detail && n.icon == null));
+        _notices.Add(new Notice { text = m, icon = icon, detail = detail, effect = effect, until = Time.time + (effect != ItemEffect.None ? 6f : 3.5f) });
+        while (_notices.Count > 5) _notices.RemoveAt(0);
     }
 }

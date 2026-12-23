@@ -55,6 +55,9 @@ public class Vine : MonoBehaviour
     Bounds _bounds;
     Mesh _mesh;
     readonly Dictionary<int, Transform> _flames = new Dictionary<int, Transform>();
+    /// <summary>Luces de enredaderas ardiendo a la vez: con una por cada una, una sala entera eran 50 y el juego bajaba a 25 FPS (playtest 11). El resto lo pone RoomGlow.</summary>
+    const int MaxLights = 8;
+    static readonly List<Light> Lit = new List<Light>();
     Light _light;
 
     public int NodeCount => _node.Length;
@@ -280,6 +283,32 @@ public class Vine : MonoBehaviour
         return IgniteRequest(this, k) ? 1 : 0;
     }
 
+    /// <summary>Lo mismo, desde las llamas de algo con volumen (un mueble que arde).</summary>
+    public int Expose(Bounds flames, float radius, float dt, Component emitter)
+    {
+        if (!Application.isPlaying || _node.Length == 0) return 0;
+        var near = _bounds;
+        near.Expand(radius * 2f);
+        if (!near.Intersects(flames)) return 0;
+        int k = -1;
+        float bd = radius * radius;
+        for (int i = 0; i < _world.Length; i++)
+        {
+            if (_state[i] != 0) continue;
+            float d = flames.SqrDistance(_world[i]);
+            if (d <= bd) { bd = d; k = i; }
+        }
+        if (k < 0) return 0;
+        var p = _world[k] + transform.forward * 0.05f;
+        if (!FireSystem.Clear(flames.ClosestPoint(p), p, emitter, this)) return 0;
+        if (Time.time - _lastContact > 0.5f) _contact = 0f;
+        _lastContact = Time.time;
+        _contact += dt;
+        if (_contact < igniteTime) return 0;
+        _contact = 0f;
+        return IgniteRequest(this, k) ? 1 : 0;
+    }
+
     /// <summary>Prende al momento lo que haya a ≤ 'radius' (explosión, bola de fuego).</summary>
     public int Burst(Vector3 center, float radius)
     {
@@ -399,7 +428,8 @@ public class Vine : MonoBehaviour
         BurningCenter = total > 0 ? transform.TransformPoint(all / total + Vector3.forward * 0.3f) : transform.position;
         if (total > 0)
         {
-            if (_light == null)
+            if (_light == null) Lit.RemoveAll(l => l == null);
+            if (_light == null && Lit.Count < MaxLights)
             {
                 var lg = new GameObject("VineFireLight");
                 lg.transform.SetParent(transform, false);
@@ -408,11 +438,13 @@ public class Vine : MonoBehaviour
                 _light.color = new Color(1f, 0.55f, 0.2f);
                 _light.range = 4.5f;
                 _light.shadows = LightShadows.None;
+                Lit.Add(_light);
             }
+            if (_light == null) return;
             _light.transform.localPosition = all / total + Vector3.forward * 0.5f;
             _light.intensity = Mathf.Clamp(1.2f + 0.08f * total, 1.2f, 3.5f) * (0.9f + 0.1f * Mathf.Sin(Time.time * 17f));
         }
-        else if (_light != null) { Destroy(_light.gameObject); _light = null; }
+        else if (_light != null) { Lit.Remove(_light); Destroy(_light.gameObject); _light = null; }
     }
 
     /// <summary>La llama deja de echar fuego y se va apagando (como las del aceite).</summary>

@@ -71,6 +71,8 @@ public class OnFire : MonoBehaviour
         Tick(Time.deltaTime);
     }
 
+    float _age;
+
     /// <summary>Avanza el efecto 'dt' segundos (público para los tests).</summary>
     public void Tick(float dt)
     {
@@ -83,10 +85,14 @@ public class OnFire : MonoBehaviour
             _tick = 0f;
         }
         if (this == null) return;   // el daño puede haberlo destruido (un barril que explota)
-        // Contagia desde abajo del objeto: así prende charcos y lo que tenga al lado.
+        // Contagia con todo su volumen y con lo que suben las llamas: charcos, lo de al lado y lo que cuelga encima.
         var b = WorldBounds();
+        float rise = FireSystem.FlameRise(b.size.y);
+        b.max += Vector3.up * rise;
         // Sin excluir su propio Flammable: un barril en llamas acaba prendiendo su mecha.
-        FireSystem.Expose(new Vector3(b.center.x, b.min.y + 0.3f, b.center.z), spreadRadius + Mathf.Max(b.extents.x, b.extents.z) * 0.5f, dt, Flammable.All);
+        // Va cogiendo fuerza: de un mueble a otro tarda unos segundos (da tiempo a apartarlo o apagarlo).
+        _age += dt;
+        FireSystem.ExposeFlames(b, spreadRadius, dt, this, heat: 0.3f * Mathf.Clamp01(_age / 4f));
         if (Remaining <= 0f) Extinguish();
     }
 

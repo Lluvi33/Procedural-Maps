@@ -20,6 +20,8 @@ public class LightSpell : Spell
         cooldown = 1f;
     }
 
+    public override bool NeedsFire => false;   // funciona siempre: sirve justo cuando te quedas sin fuego
+
     public override bool Cast(SpellCaster caster)
     {
         LightOrb.Spawn(this, caster);

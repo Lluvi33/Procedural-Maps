@@ -414,7 +414,7 @@ public class DungeonAudio : MonoBehaviour
                 _player.Landed += OnLanded;
                 _player.SlideStarted += OnSlide;
                 if (_sword != null) _sword.HitDone += OnSword;
-                if (_bar != null) _bar.Casted += OnCast;
+                if (_bar != null) { _bar.Casted += OnCast; _bar.Started += OnUse; }
             }
         }
         if (_map == null)
@@ -440,7 +440,7 @@ public class DungeonAudio : MonoBehaviour
         if (_playerHealth != null) { _playerHealth.Damaged -= OnPlayerDamaged; _playerHealth.Died -= OnPlayerDied; }
         if (_player != null) { _player.Footstep -= OnFootstep; _player.Landed -= OnLanded; _player.SlideStarted -= OnSlide; }
         if (_sword != null) _sword.HitDone -= OnSword;
-        if (_bar != null) _bar.Casted -= OnCast;
+        if (_bar != null) { _bar.Casted -= OnCast; _bar.Started -= OnUse; }
         if (_map != null) _map.Generated -= OnMapGenerated;
         _player = null; _playerHealth = null; _sword = null; _bar = null; _map = null;
         foreach (var kv in _monsters)
@@ -691,7 +691,7 @@ public class DungeonAudio : MonoBehaviour
             if (Time.time >= s.nextGrowl)
             {
                 s.nextGrowl = Time.time + Random.Range(9f, 22f);
-                if (m.Current == MonsterAI.State.Wander) PlayAt(SfxId.Growl, p + Vector3.up * 1.5f, 0.35f, s.pitch * Jitter(), m.transform, 1, 26f, -1f);
+                if (m.Current == MonsterAI.State.Wander && m.GetComponent<SentinelTraits>() == null) PlayAt(SfxId.Growl, p + Vector3.up * 1.5f, 0.35f, s.pitch * Jitter(), m.transform, 1, 26f, -1f);
             }
         }
     }
@@ -702,6 +702,9 @@ public class DungeonAudio : MonoBehaviour
         Vector3 p = m.transform.position + Vector3.up * 1.5f;
         switch (st)
         {
+            case MonsterAI.State.Chase when m.GetComponent<SentinelTraits>() != null:
+                PlayAt(SfxId.Metal, p, 0.9f, 0.6f * Jitter(), m.transform, 4, 30f, -1f);   // una armadura no ruge: chirría
+                break;
             case MonsterAI.State.Chase:
                 PlayAt(SfxId.Roar, p, 1f, s.pitch * Jitter(), m.transform, 4, 40f, -1f);
                 s.nextGrowl = Time.time + Random.Range(6f, 12f);
@@ -774,6 +777,14 @@ public class DungeonAudio : MonoBehaviour
         if (hits > 0) PlayAt(SfxId.SwordHit, p + s.transform.forward, 0.9f, Jitter(0.08f), null, 3, -1f, -1f);
     }
 
+    /// <summary>Empieza a quemar un pergamino (el papel que prende) o a beber.</summary>
+    void OnUse(SpellBar bar, Spell spell)
+    {
+        var t = bar.transform;
+        if (spell.NeedsFire) PlayAt(SfxId.Ignite, t.position, 0.45f, 1.7f, t, 2, -1f, -1f);
+        else if (spell is PotionSpell) PlayAt(SfxId.Splash, t.position, 0.22f, 1.9f, t, 2, -1f, -1f);
+    }
+
     void OnCast(SpellBar bar, Spell spell)
     {
         var t = bar.transform;
@@ -793,6 +804,9 @@ public class DungeonAudio : MonoBehaviour
             case RevealSpell _:
                 PlayAt(SfxId.Chime, p, 0.8f, 0.75f, t, 3, -1f, -1f);
                 PlayAt(SfxId.SpellCast, p, 0.5f, 0.7f, t, 2, -1f, -1f);
+                break;
+            case PotionSpell _:
+                PlayAt(SfxId.Chime, p, 0.35f, 1.5f, t, 2, -1f, -1f);
                 break;
             case WaterSpell _:
                 PlayAt(SfxId.Splash, p, 0.7f, 1.1f, t, 3, -1f, -1f);

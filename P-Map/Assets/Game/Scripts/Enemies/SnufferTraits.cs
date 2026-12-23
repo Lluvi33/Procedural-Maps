@@ -41,10 +41,8 @@ public class SnufferTraits : MonoBehaviour
     void OnStruck(MonsterAI ai, Health h)
     {
         var hand = h != null ? h.GetComponentInChildren<HandTorch>() : null;
-        var t = hand != null ? hand.Current : null;
-        if (t != null && t.Fire != null && t.Fire.IsBurning)
+        if (hand != null && hand.IsHolding && hand.PutOut())   // también en brasa
         {
-            t.Fire.SetBurning(false);
             PlaytestLog.Write("MONSTRUO", $"{name}: apaga la antorcha de {h.name} de un golpe.");
         }
     }

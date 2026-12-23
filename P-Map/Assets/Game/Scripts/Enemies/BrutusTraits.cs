@@ -5,7 +5,8 @@ using UnityEngine.AI;
 /// <summary>
 /// Brutus (2026-12-22; documento: "Embestidor: carga en línea recta, arrollando personajes y objetos"). Al verte a media
 /// distancia se planta, bufa y patea el suelo (<see cref="windup"/> s: el aviso, apártate de su línea) y carga recto: tira al
-/// suelo a quien pilla, rompe cajas y puertas selladas, abre puertas de golpe y aparta muebles y monstruos. Si se estrella contra
+/// suelo a quien pilla y rompe todo lo que se rompe: muebles, cofres, vasijas, puertas de madera y selladas (2026-12-23: los muebles que
+/// haya en medio ya no le frenan). Lo que no se rompe sale volando, también otros monstruos. Si se estrella contra
 /// una pared se queda aturdido <see cref="stunTime"/> s: es el momento de pegarle o huir. Entre cargas te sigue despacio.
 /// </summary>
 [RequireComponent(typeof(MonsterAI))]
@@ -18,6 +19,8 @@ public class BrutusTraits : MonoBehaviour
     public float cooldown = 3.5f;
     public Vector2 chargeRange = new Vector2(3f, 13f);
     public float chargeDamage = 35f;
+    [Tooltip("Daño de la carga a las cosas (puertas, muebles, cofres...): de sobra para romperlas.")]
+    public float smashDamage = 400f;
 
     enum Phase { None, Windup, Charge, Stun }
     MonsterAI _ai;
@@ -62,7 +65,7 @@ public class BrutusTraits : MonoBehaviour
                 if (Time.time < _ready || _ai.Current != MonsterAI.State.Chase || _ai.Target == null) return;
                 var to = RoomArea.Flat(_ai.Target.position - transform.position);
                 if (to.magnitude < chargeRange.x || to.magnitude > chargeRange.y || Mathf.Abs(_ai.Target.position.y - transform.position.y) > 1.2f) return;
-                if (!_ai.CanSee(_ai.Target) || NavMesh.Raycast(transform.position, _ai.Target.position, out _, NavMesh.AllAreas)) return;
+                if (!_ai.CanSee(_ai.Target) || !OpenLane(to)) return;
                 Go(Phase.Windup);
                 _ai.Frozen = true;
                 SoundFX.Play(SoundFX.Scream, _ai.Eye, 0.7f, 0.35f, 35f);
@@ -108,6 +111,26 @@ public class BrutusTraits : MonoBehaviour
         }
     }
 
+    static readonly RaycastHit[] Lane = new RaycastHit[32];
+
+    /// <summary>¿Puede cargar en línea recta? Solo le paran las paredes y los agujeros; lo que se rompe o se aparta, no.</summary>
+    bool OpenLane(Vector3 to)
+    {
+        float len = to.magnitude;
+        var dir = to / Mathf.Max(0.01f, len);
+        int n = Physics.SphereCastNonAlloc(transform.position + Vector3.up * 0.9f, 0.4f, dir, Lane, len, ~0, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++)
+        {
+            var c = Lane[i].collider;
+            if (c.transform.IsChildOf(transform) || c is CharacterController || c.GetComponentInParent<Health>() != null || c.GetComponentInParent<SwingDoor>() != null) continue;
+            if (c.attachedRigidbody != null && !c.attachedRigidbody.isKinematic) continue;
+            return false;
+        }
+        for (float d = 1f; d < len; d += 1f)
+            if (!NavMesh.SamplePosition(transform.position + dir * d, out _, 1.6f, NavMesh.AllAreas)) return false;
+        return true;
+    }
+
     /// <summary>Contra una pared (o algo que no cede): rompe la puerta sellada que tenga delante y se queda aturdido.</summary>
     void Crash()
     {
@@ -133,7 +156,16 @@ public class BrutusTraits : MonoBehaviour
             var c = Overlap[i];
             if (c == null || c.transform.IsChildOf(transform)) continue;
             var door = c.GetComponentInParent<SwingDoor>();
-            if (door != null) { if (_hit.Add(door)) { door.Hit(door.leaf != null ? door.leaf.bounds.center : c.bounds.center, _dir * 350f); _smashed++; } continue; }
+            if (door != null)
+            {
+                if (!_hit.Add(door)) continue;
+                _smashed++;
+                var wood = door.GetComponentInParent<Health>();
+                if (wood == null) wood = door.GetComponentInChildren<Health>();
+                door.Hit(door.leaf != null ? door.leaf.bounds.center : c.bounds.center, _dir * 350f);
+                if (wood != null) wood.Damage(new DamageInfo(smashDamage, DamageType.Impact, c.bounds.center, _dir * 6f, gameObject));   // astillas
+                continue;
+            }
             var h = c.GetComponentInParent<Health>();
             var rb = c.attachedRigidbody;
             Object key = h != null ? h : rb;
@@ -149,7 +181,7 @@ public class BrutusTraits : MonoBehaviour
                 continue;
             }
             if (mon != null) { mon.Push((_dir + side) * 14f); h.Damage(new DamageInfo(15f, DamageType.Impact, c.bounds.center, Vector3.zero, gameObject)); continue; }
-            if (h != null) h.Damage(new DamageInfo(90f, DamageType.Impact, c.bounds.center, Vector3.zero, gameObject));   // cajas, vasijas, barriles...
+            if (h != null) h.Damage(new DamageInfo(smashDamage, DamageType.Impact, c.bounds.center, Vector3.zero, gameObject));   // cajas, vasijas, barriles...
             if (rb != null && !rb.isKinematic) rb.AddForceAtPosition((_dir * 6f + side * 2f + Vector3.up * 2f) * Mathf.Min(rb.mass, 60f), c.bounds.center + Vector3.up * 0.2f, ForceMode.Impulse);
         }
     }

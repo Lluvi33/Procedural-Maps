@@ -356,7 +356,7 @@ public class FragileFloor : MonoBehaviour
         return true;
     }
 
-    static bool FaceAt(MeshFilter mf, Vector3 point, Vector3 facing, out Material mat, out UvMap map)
+    internal static bool FaceAt(MeshFilter mf, Vector3 point, Vector3 facing, out Material mat, out UvMap map)
     {
         mat = null;
         map = default;

@@ -28,7 +28,11 @@ public class Grabbable : MonoBehaviour
     Rigidbody _rb;
     public Rigidbody Body => _rb != null ? _rb : (_rb = GetComponent<Rigidbody>());
 
-    void Awake() => ImpactNoise.Ensure(gameObject);   // suena al caer (monstruos, 2026-12-16)
+    void Awake()
+    {
+        ImpactNoise.Ensure(gameObject);   // suena al caer (monstruos, 2026-12-16)
+        Body.maxDepenetrationVelocity = 3f;   // si algo lo pilla encajado, sale despacio: que no se dispare contra nadie
+    }
 
     Transform _thrower;
     float _ignoreThrowerUntil;
@@ -51,10 +55,14 @@ public class Grabbable : MonoBehaviour
 
     void OnDisable() => ForceRelease();
 
+    float _speed;
+    void FixedUpdate() => _speed = Body.isKinematic ? 0f : Body.linearVelocity.magnitude;   // la de antes del choque
+
     void OnCollisionEnter(Collision c)
     {
         if (IsHeld || Body.isKinematic || Time.time < _nextDamageTime) return;
-        float speed = c.relativeVelocity.magnitude;
+        // Cuenta lo que se mueve el objeto, no tú: correr contra algo quieto no es un golpe.
+        float speed = Mathf.Min(c.relativeVelocity.magnitude, _speed);
         if (speed < minImpactSpeed) return;
         var h = c.collider.GetComponentInParent<Health>();
         if (h == null) return;
@@ -64,6 +72,7 @@ public class Grabbable : MonoBehaviour
         var point = c.contactCount > 0 ? c.GetContact(0).point : transform.position;
         var push = -c.relativeVelocity * Mathf.Min(1f, 0.15f * Body.mass);
         Hazards.Hit(c.collider, new DamageInfo(dmg, DamageType.Impact, point, push, _thrower != null ? _thrower.gameObject : null));
+        if (h.GetComponent<FirstPersonController>() != null) PlaytestLog.Write("JUGADOR", $"Le golpea {name} ({Body.mass:0.#} kg) a {speed:0.0} m/s.");
         _nextDamageTime = Time.time + 0.3f;
     }
 }

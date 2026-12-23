@@ -39,6 +39,7 @@ public class FirePatch : MonoBehaviour
     {
         radius = Mathf.Max(0.1f, r);
         Fire.catchRadius = radius;
+        Fire.flameHeight = 0.6f;
         if (visual != null) visual.localScale = new Vector3(radius, visual.localScale.y, radius);
         var fx = Fire.flame != null ? Fire.flame.GetComponent<OnFireFx>() : null;
         if (fx != null) fx.Fit(new Bounds(Vector3.zero, new Vector3(radius * 2f, 0.1f, radius * 2f)), false);

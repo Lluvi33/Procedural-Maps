@@ -91,9 +91,10 @@ public class ExpeditionExit : MonoBehaviour
             _style = new GUIStyle(GUI.skin.label) { fontSize = 16, alignment = TextAnchor.MiddleCenter };
             _style.normal.textColor = new Color(0.7f, 0.9f, 1f);
         }
+        _style.fontSize = Ui.Font(15f);
         bool withIt = obj != null && Contains(obj.transform.position, 0.5f);
         string what = withIt ? $"con: {obj.displayName}" : obj != null ? $"SIN el objetivo ({obj.displayName})" : "";
         string text = _held > 0.05f ? $"Saliendo {what}… {Mathf.CeilToInt(100f * _held / holdTime)} %" : $"SALIDA · mantén [F] para salir {what} · bolsa {_exp.BagValue} oro";
-        GUI.Label(new Rect(0f, Screen.height * 0.5f + 60f, Screen.width, 30f), text, _style);
+        GUI.Label(new Rect(0f, Screen.height * 0.5f + 60f * Ui.S, Screen.width, 30f * Ui.S), text, _style);
     }
 }

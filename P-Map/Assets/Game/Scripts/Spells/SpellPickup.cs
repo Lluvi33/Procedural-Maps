@@ -36,6 +36,8 @@ public class SpellPickup : MonoBehaviour, IPickup, IInteractHint
     {
         if (bar == null || !bar.Add(spell)) return false;
         PlaytestLog.Write("PERGAMINO", $"Coge {spell.displayName}{(transform.parent != null && transform.parent.name == "DungeonEvents" ? " (de la biblioteca)" : "")}. Tiene {bar.Total(spell)}.");
+        var inv = bar.Owner.GetComponent<Inventory>();
+        if (inv != null) inv.Say(spell.displayName, ItemIcons.Of(spell), spell.NeedsFire ? "Clic der. sacarlo · clic izq. quemarlo con la antorcha" : "Clic der. sacarlo · clic izq. leerlo (sin fuego)");
         gameObject.SetActive(false);
         if (Application.isPlaying) Destroy(gameObject);
         return true;

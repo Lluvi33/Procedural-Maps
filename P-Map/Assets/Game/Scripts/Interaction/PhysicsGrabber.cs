@@ -30,6 +30,7 @@ public class PhysicsGrabber : MonoBehaviour
     [Tooltip("...y sigue así estos segundos (un roce con una esquina no lo suelta).")]
     public float breakTime = 0.8f;
     float _far;
+    bool _ghost;
 
     [Header("Lanzar")]
     public float throwSpeed = 10f;
@@ -46,6 +47,7 @@ public class PhysicsGrabber : MonoBehaviour
     public Transform Owner => owner != null ? owner : transform.root;
 
     Vector3 _localAnchor;
+    FirstPersonController _walker;
     float _distance;
     bool _hadGravity;
     float _oldAngularDamping;
@@ -94,6 +96,7 @@ public class PhysicsGrabber : MonoBehaviour
         if (g == null || !CanGrab(g)) return;
         Held = g;
         g.HeldBy = this;
+        _walker = Owner.GetComponent<FirstPersonController>();
         _far = 0f;
         var rb = g.Body;
         _localAnchor = rb.transform.InverseTransformPoint(point);
@@ -114,6 +117,7 @@ public class PhysicsGrabber : MonoBehaviour
         Held = null;
         g.HeldBy = null;
         var rb = g.Body;
+        Ghost(rb, false);
         if (rb != null)
         {
             rb.useGravity = _hadGravity;
@@ -145,13 +149,39 @@ public class PhysicsGrabber : MonoBehaviour
         Vector3 delta = target - anchor;
         // Enganchado en algo: tira un poco hacia arriba para sacarlo y solo se suelta si no hay manera.
         _far = delta.magnitude > breakDistance ? _far + Time.fixedDeltaTime : 0f;
+        // El objeto del encargo no se queda en el marco de una puerta o en un peldaño: si tu mano está a la vista, pasa (playtest 11).
+        if (g.handlingMass > 0f)
+        {
+            if (!_ghost && (_far > 0.25f || delta.magnitude > breakDistance * 1.6f) && HandInView(target, rb)) Ghost(rb, true);
+            else if (_ghost && (delta.magnitude < 0.35f || !HandInView(target, rb))) Ghost(rb, false);
+            if (_ghost) { rb.linearVelocity = Vector3.ClampMagnitude(delta * 12f, 12f) + (_walker != null ? _walker.Velocity : Vector3.zero); return; }
+        }
         if (_far > breakTime || delta.magnitude > breakDistance * 2.2f) { LastRelease = $"SE ATASCA (a {delta.magnitude:0.0} m de la mano)"; Release(); return; }
         float k = Mathf.Clamp(comfortableMass / (g.handlingMass > 0f ? g.handlingMass : rb.mass), 0.15f, 1f);
         Vector3 wanted = Vector3.ClampMagnitude(delta * followStrength * k, maxFollowSpeed * k);
+        // El objeto del encargo va contigo (2026-12-23: al poder correr con él, se quedaba atrás, chocaba con tu cuerpo y te frenaba).
+        if (g.handlingMass > 0f && _walker != null) wanted += new Vector3(_walker.Velocity.x, 0f, _walker.Velocity.z);
         if (_far > 0.15f) wanted += Vector3.up * 1.5f;
         rb.linearVelocity = Vector3.Lerp(rb.linearVelocity, wanted, 1f - Mathf.Exp(-20f * Time.fixedDeltaTime));
         // Lo pesado cuelga: algo de gravedad residual.
         if (k < 1f) rb.AddForce(Physics.gravity * (1f - k) * 0.5f, ForceMode.Acceleration);
+    }
+
+    void Ghost(Rigidbody rb, bool on)
+    {
+        if (_ghost == on) return;
+        _ghost = on;
+        if (rb != null) rb.detectCollisions = !on;
+        if (on) _far = 0f;
+    }
+
+    /// <summary>¿Hay sitio libre entre la cámara y el punto donde lo llevas?</summary>
+    bool HandInView(Vector3 target, Rigidbody held)
+    {
+        var d = target - transform.position;
+        foreach (var h in Physics.SphereCastAll(transform.position, 0.2f, d.normalized, d.magnitude, ~0, QueryTriggerInteraction.Ignore))
+            if (h.collider.attachedRigidbody != held && !h.collider.transform.IsChildOf(Owner)) return false;
+        return true;
     }
 
     void OnDisable() => Release();
@@ -166,7 +196,8 @@ public class PhysicsGrabber : MonoBehaviour
         {
             _style = new GUIStyle(GUI.skin.label) { fontSize = 14, alignment = TextAnchor.MiddleCenter };
         }
-        var r = new Rect(Screen.width * 0.5f - 300f, Screen.height * 0.5f + 42f, 600f, 22f);
+        _style.fontSize = Ui.Font(13f);
+        var r = new Rect(0f, Screen.height * 0.5f + 40f * Ui.S, Screen.width, 22f * Ui.S);
         _style.normal.textColor = Color.black;
         GUI.Label(new Rect(r.x + 1, r.y + 1, r.width, r.height), text, _style);
         _style.normal.textColor = new Color(0.85f, 0.85f, 0.85f);

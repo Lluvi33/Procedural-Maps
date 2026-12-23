@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c192960c6a3697142bdb2757e640d665, type: 3}
   m_Name: MS_Greybox
   m_EditorClassIdentifier: ProcGen.Runtime::ProcGen.ModuleSet
-  version: 9
+  version: 10
   startModule: {fileID: 11400000, guid: 552f03521a6208e4597e0574cc5d5768, type: 2}
   modules:
   - {fileID: 11400000, guid: 1b6494579ebea0945a71935809514852, type: 2}
@@ -62,6 +62,7 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 1eb0a49ac28ba8d4fbc3bff17ae17d62, type: 2}
   - {fileID: 11400000, guid: 3a0210cc2d7cb954c9a9a1e0ad2132cd, type: 2}
   - {fileID: 11400000, guid: 2db649e5bab45924fb6d249e8c5a3efc, type: 2}
+  - {fileID: 11400000, guid: b759ddf2b8fbb4e4a89589fa3e879349, type: 2}
   doorPrefab: {fileID: 114067966645904994, guid: 270390bc2eb62c54b9af0c56cdf9dabd, type: 3}
   plugPrefab: {fileID: 139408370927929191, guid: 1fb53e8bd4ee7d24a909c6fa123fb135, type: 3}
   largePlugPrefab: {fileID: 6367196691011529819, guid: 93723669ef9f923478e4ee5362abd169, type: 3}

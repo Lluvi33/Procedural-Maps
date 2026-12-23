@@ -14,7 +14,7 @@ using UnityEngine.InputSystem;
 /// Bucle:
 ///  1. Entrar: cada mapa generado es una expedición nueva (F5/F6 también: la anterior cuenta como abandonada).
 ///  2. Lootear: lo que se coge con F (<see cref="LootItem"/>, benditos y malditos) va a la bolsa (<see cref="Inventory"/>)
-///     con su valor; los pergaminos (<see cref="SpellPickup"/>) a la barra. La poción cura 30 si te falta vida.
+///     con su valor; los pergaminos (<see cref="SpellPickup"/>) a la barra. La poción cura 30.
 ///  3. Objetivo: un objeto grande al azar (<see cref="QuestItem"/>) en una sala lejana; se lleva agarrado (mantén F) y frena.
 ///  4. Salir (<see cref="ExpeditionExit"/>: el círculo donde empiezas): entrar en él con el objeto en brazos, o dentro
 ///     mantener F. Con el objeto (en brazos o dejado en el círculo) = encargo completado: bolsa + recompensa.
@@ -42,7 +42,7 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
         new ItemValue { itemId = "staff", value = 50 },
     };
     public int defaultValue = 10;
-    [Tooltip("Vida que cura la poción al cogerla (si te falta; si no, va a la bolsa).")]
+    [Tooltip("Vida que cura una poción (2026-12-23: va a la barra de acción, PotionSpell; antes se bebía sola al cogerla).")]
     public float potionHeal = 30f;
 
     [Header("Salida (donde empiezas)")]
@@ -144,16 +144,9 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
     void OnPickedUp(LootItem item, Interactor who)
     {
         if (Ended) return;
-        var h = who != null ? who.GetComponentInParent<Health>() : null;
-        if (item.itemId == "potion" && h != null && h.Current < h.max - 1f)
-        {
-            float before = h.Current;
-            h.Heal(potionHeal);
-            PlaytestLog.Write("BUCLE", $"Poción bebida: vida {before:0} → {h.Current:0}.");
-            return;
-        }
-        int v = Mathf.RoundToInt(ValueOf(item.itemId) * item.ValueMultiplier);
         var inv = who != null ? who.GetComponentInParent<Inventory>() : null;
+        if (inv != null && inv.TakePotion(item)) return;   // a la barra de acción: se bebe, no se vende
+        int v = Mathf.RoundToInt(ValueOf(item.itemId) * item.ValueMultiplier);
         if (inv != null) inv.Add(item, v); else _bag.Add((item.displayName, v));
         _runLooted += v;
         PlaytestLog.Write("BUCLE", $"Botín: {item.displayName} (+{v}) en el módulo {_builder.ModuleIndexAt(item.transform.position)}. Bolsa: {BagValue} oro, {BagCount} objetos.");
@@ -219,6 +212,9 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
 
     // ------------------------------------------------------------------ colocar salida y objetivo
 
+    /// <summary>El objeto está en su altar de la sala del tesoro.</summary>
+    public bool InTreasureRoom { get; private set; }
+
     void PlaceObjects(MapBuilder b)
     {
         Objective = null;
@@ -255,11 +251,11 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
         q.Enqueue(0);
         while (q.Count > 0) { int a = q.Dequeue(); foreach (int c in adj[a]) if (hops[c] < 0) { hops[c] = hops[a] + 1; q.Enqueue(c); } }
         var rooms = new List<int>();
-        int maxHops = 0;
+        int maxHops = 0, deepest = layout.MaxDepth();
         for (int m = 1; m < n; m++)
         {
             var s = b.Shapes[layout.modules[m].def];
-            if (!s.def.HasTag("Room") || s.Floors != 1 || hops[m] < 0) continue;
+            if (!s.def.HasTag("Room") || s.Floors != 1 || hops[m] < 0 || layout.Depth(m) != deepest) continue;   // siempre abajo del todo
             rooms.Add(m);
             maxHops = Mathf.Max(maxHops, hops[m]);
         }
@@ -267,6 +263,15 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
         foreach (int m in rooms) if (hops[m] >= Mathf.Max(1, Mathf.CeilToInt(maxHops * minFarShare))) far.Add(m);   // en orden de módulo: determinista
         if (far.Count == 0) { PlaytestLog.Write("AVISO", "No hay sala para el objeto del encargo."); return; }
         int room = far[rng.Range(far.Count)];
+        // En la sala del tesoro, encima del altar (2026-12-23). Sin ella (mapas muy pequeños), como antes: en el suelo de una sala lejana.
+        var treasure = b.GetComponent<TreasureRoom>();
+        InTreasureRoom = treasure != null && treasure.Room >= 0;
+        if (InTreasureRoom)
+        {
+            Objective = QuestItem.Create(treasure.AltarTop, treasure.Facing, b.MapRoot, this, rng);
+            _objectiveFloor = layout.Depth(treasure.Room);
+            return;
+        }
         var inst = b.Instances[room];
         var bounds = WallSpots.LocalBounds(b.Shapes[layout.modules[room].def]);
         // Un sitio libre de la sala, no pegado a las puertas (así no tapa el paso); si no, el centro.
@@ -287,7 +292,7 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
         }
         if (NavMesh.SamplePosition(spot, out var hit, 4f, NavMesh.AllAreas)) spot = hit.position;
         Objective = QuestItem.Create(spot + Vector3.up * 0.05f, Quaternion.Euler(0f, rng.Range(360), 0f), b.MapRoot, this, rng);
-        _objectiveFloor = layout.modules[room].cell.y;
+        _objectiveFloor = layout.Depth(room);
     }
 
     static Vector3 Flat(Vector3 v) { v.y = 0f; return v; }
@@ -303,12 +308,15 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
             _big = new GUIStyle(GUI.skin.box) { fontSize = 20, alignment = TextAnchor.MiddleCenter, wordWrap = true };
             _big.normal.textColor = Color.white;
         }
+        float s = Ui.S;
+        _hud.fontSize = Ui.Font(13f);
+        _big.fontSize = Ui.Font(18f);
         string where = Objective == null ? (QuestDone ? "sacado" : "-")
-            : Objective.IsCarried ? "¡en brazos! llévalo a la salida (vas lento)"
+            : Objective.IsCarried ? "¡en brazos! llévalo a la salida (vas más lento, pero puedes correr)"
             : Exit != null && Exit.Contains(Objective.transform.position, 0.5f) ? "en la salida: mantén [F] para salir con él"
-            : $"en una sala lejana (piso {_objectiveFloor + 1}); la salida es donde empezaste";
-        string text = $"Expedición {Run}  ·  {RunTime:0} s\nObjetivo: {(Objective != null ? Objective.displayName : "-")} — {where}\nBolsa: {BagValue} oro ({BagCount})  ·  Acumulado: {GuildGold} oro";
-        var r = new Rect(Screen.width - 520, 10, 510, 80);
+            : $"{(InTreasureRoom ? "en el altar de la sala del tesoro, la más grande" : "en una sala lejana")} {(_objectiveFloor > 0 ? $"(piso {_objectiveFloor}, el más bajo)" : "")}; la salida es donde empezaste, arriba";
+        string text = $"Expedición {Run}  ·  {RunTime:0} s\nObjetivo: {(Objective != null ? Objective.displayName : "-")} — {where}\nAcumulado: {GuildGold} oro";
+        var r = new Rect(Screen.width - 620f * s, 74f, 608f * s, 80f * s);
         var old = _hud.normal.textColor;
         _hud.normal.textColor = Color.black;
         GUI.Label(new Rect(r.x + 1, r.y + 1, r.width, r.height), text, _hud);
@@ -316,7 +324,7 @@ public class Expedition : MonoBehaviour, IGeneratedOrder
         GUI.Label(r, text, _hud);
         if (_summary != null)
         {
-            var box = new Rect(Screen.width * 0.5f - 280, Screen.height * 0.5f - 170, 560, 340);
+            var box = new Rect(Screen.width * 0.5f - 270f * s, Screen.height * 0.5f - 165f * s, 540f * s, 330f * s);
             GUI.color = new Color(0f, 0f, 0f, 0.85f);
             GUI.DrawTexture(box, Texture2D.whiteTexture);
             GUI.color = Color.white;

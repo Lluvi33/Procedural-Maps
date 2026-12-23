@@ -13,6 +13,20 @@ public abstract class Spell : ScriptableObject
     [Tooltip("Segundos hasta poder lanzarlo otra vez.")]
     public float cooldown = 1f;
 
+    /// <summary>
+    /// Hay que quemarlo para soltar su poder (2026-12-23, el usuario: "quemar el pergamino para liberar su fuente de poder encaja con que
+    /// se usen una vez y añade una mecánica extra: necesitas fuego"). Luz no: es la que te saca de la oscuridad.
+    /// </summary>
+    public virtual bool NeedsFire => true;
+    /// <summary>Segundos del gesto de usarlo (al quemarlo, desde que la llama toca el papel).</summary>
+    public virtual float UseTime => 0.45f;
+    /// <summary>No hace ruido ni te descubre.</summary>
+    public virtual bool Quiet => false;
+    /// <summary>Lo que hace el clic izquierdo con él en la mano (para la pista).</summary>
+    public virtual string Verb => NeedsFire ? "quemarlo" : "leerlo";
+    /// <summary>Por qué no se puede usar ahora (null = se puede).</summary>
+    public virtual string WhyNot(Transform owner) => null;
+
     /// <summary>Lanza el hechizo desde los ojos del lanzador hacia donde mira. Devuelve si se ha lanzado.</summary>
     public abstract bool Cast(SpellCaster caster);
 }

@@ -45,6 +45,9 @@ public class TorchPlacer : MonoBehaviour, IGeneratedOrder
     [Min(0)] public int braziers = 2;
     [Tooltip("Braseros en pasillos (siempre arrimados a una pared, nunca en medio).")]
     [Min(0)] public int corridorBraziers = 1;
+    [Tooltip("Probabilidad de uno más, en otra sala. 2026-12-23, petición: \"sube un 20 % la chance de braseros encendidos\": ya salen siempre " +
+             "encendidos, así que hay más: de 3 por mapa a 3,6 de media.")]
+    [Range(0f, 1f)] public float extraBrazierChance = 0.6f;
     [Tooltip("Parte central de la sala donde puede ir un brasero (0,5 = la mitad del ancho y del largo).")]
     [Range(0.2f, 1f)] public float brazierCenterShare = 0.5f;
     [Tooltip("Lado mínimo de una sala con brasero (m). 2026-12-14, queja: un brasero en la sala más pequeña, entre dos puertas que al abrirse la llenan.")]
@@ -115,6 +118,7 @@ public class TorchPlacer : MonoBehaviour, IGeneratedOrder
                 var t = Instantiate(torchPrefab, pos, rot, inst.transform);
                 t.name = $"Torch_{Torches.Count:000}";
                 t.Id = Torches.Count;
+                t.itemPrefab = looseTorchPrefab;   // lo que te llevas al cogerla
                 t.SetLit(startRoomLit && m == 0, true);
                 Torches.Add(t);
             }
@@ -187,8 +191,11 @@ public class TorchPlacer : MonoBehaviour, IGeneratedOrder
             var sh = b.Shapes[layout.modules[m].def];
             if (!sh.def.HasTag(roomTag) && sh.Floors == 1) corridors.Add(m);   // en la escalera no
         }
-        PlaceBraziersIn(b, BrazierRooms(b), braziers, false, rng);
+        var rooms = BrazierRooms(b);
+        PlaceBraziersIn(b, rooms, braziers, false, rng);
         PlaceBraziersIn(b, corridors, corridorBraziers, true, rng);
+        // Al final: los demás siguen saliendo donde salían con la misma semilla.
+        if (rng.Range(1000) < Mathf.RoundToInt(extraBrazierChance * 1000f)) PlaceBraziersIn(b, rooms, 1, false, rng);
         Physics.SyncTransforms();
     }
 

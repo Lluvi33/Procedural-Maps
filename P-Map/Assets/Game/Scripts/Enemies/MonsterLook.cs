@@ -83,24 +83,7 @@ public class MonsterLook : MonoBehaviour
                 P("Spine2", Shape.Box, Mat.Glow, 0.14f, 0.95f, 0.5f, 0.05f, 0.34f, 0.05f, 0f, 0f, -30f),
             },
         },
-        // Armadura que solo se mueve si no la miras: yelmo alto con visera roja, hombreras, escudo y lanza.
-        ["Sentinel"] = new Look
-        {
-            body = new Color(0.42f, 0.45f, 0.5f), extra = new Color(0.55f, 0.08f, 0.07f), eyes = new Color(1f, 0.1f, 0.05f), scale = new Vector3(0.88f, 1.06f, 0.9f), arms = 0.88f, hide = "Head Eyes",
-            parts = new[]
-            {
-                P("Spine2", Shape.Tube, Mat.Body, 0f, 1.88f, 0.12f, 0.46f, 0.62f, 0.5f),
-                P("Spine2", Shape.Cone, Mat.Body, 0f, 2.19f, 0.12f, 0.46f, 0.26f, 0.5f),
-                P("Spine2", Shape.Box, Mat.Glow, 0f, 1.93f, 0.36f, 0.34f, 0.05f, 0.05f),
-                P("Spine2", Shape.Box, Mat.Dark, 0f, 1.76f, 0.365f, 0.05f, 0.24f, 0.04f),
-                P("Spine2", Shape.Box, Mat.Extra, 0f, 2.42f, 0.02f, 0.06f, 0.4f, 0.55f, -12f, 0f, 0f),
-                P("LeftHand", Shape.Box, Mat.Body, -0.95f, 0.85f, 0.42f, 0.72f, 1.25f, 0.08f, 0f, -18f, 0f),
-                P("LeftHand", Shape.Box, Mat.Extra, -0.965f, 0.85f, 0.47f, 0.14f, 1.1f, 0.05f, 0f, -18f, 0f),
-                P("LeftHand", Shape.Box, Mat.Extra, -0.965f, 1f, 0.47f, 0.6f, 0.14f, 0.05f, 0f, -18f, 0f),
-                P("RightHand", Shape.Tube, Mat.Dark, 0.98f, 1.3f, 0.34f, 0.06f, 2.6f, 0.06f),
-                P("RightHand", Shape.Cone, Mat.Body, 0.98f, 2.55f, 0.34f, 0.2f, 0.5f, 0.06f),
-            },
-        },
+        // El Sentinel no usa el golem: tiene su propio cuerpo (SentinelBody).
         // Sombra: sin cuerpo ni piernas; un manto negro hecho jirones, garras largas y dos ojos blancos.
         ["Gloom"] = new Look
         {

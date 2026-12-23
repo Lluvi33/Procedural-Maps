@@ -64,6 +64,8 @@ public class GuillotineDoor : MonoBehaviour
 
     void OnEnable() => HookRopes();
 
+    void Start() { if (Application.isPlaying) foreach (var r in ropes) if (r != null) FireSystem.IgnoreMapFires(r); }
+
     void OnDisable()
     {
         foreach (var r in ropes) if (r != null) r.BurnedOut -= OnRopeBurned;
@@ -77,6 +79,8 @@ public class GuillotineDoor : MonoBehaviour
             if (r == null) continue;
             r.BurnedOut -= OnRopeBurned;
             r.BurnedOut += OnRopeBurned;
+            var mesh = r.transform.Find("RopeMesh");
+            if (mesh != null) r.strands = new[] { mesh };
         }
         if (Height < 0f) SetHeight(openHeight);
     }

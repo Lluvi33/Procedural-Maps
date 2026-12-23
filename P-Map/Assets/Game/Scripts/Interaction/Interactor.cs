@@ -84,7 +84,10 @@ public class Interactor : MonoBehaviour
     {
         var exact = Look(transform.position, transform.forward, reach, Owner, out _);
         if (exact != null && exact.CanInteract(this)) return exact;
-        return NearestPickup() ?? exact;
+        var near = NearestPickup();
+        if (near != null) return near;
+        var wall = WallTorch.Aimed(transform.position, transform.forward, reach, 0.25f, Owner);   // no tienen collider
+        return wall != null && (exact == null || wall.CanInteract(this)) ? wall : exact;
     }
 
     /// <summary>Objeto que se coge más cercano al centro de la mira, a ≤ 'pickupAssist' y a la vista.</summary>
@@ -141,12 +144,13 @@ public class Interactor : MonoBehaviour
             _style = new GUIStyle(GUI.skin.label) { fontSize = 16, alignment = TextAnchor.MiddleCenter };
             _style.normal.textColor = Color.white;
         }
+        _style.fontSize = Ui.Font(15f);
         float cx = Screen.width * 0.5f, cy = Screen.height * 0.5f;
         var old = GUI.color;
         GUI.color = new Color(1f, 1f, 1f, Current != null ? 0.9f : 0.35f);
         GUI.DrawTexture(new Rect(cx - 2f, cy - 2f, 4f, 4f), Texture2D.whiteTexture);
         GUI.color = old;
-        var r = new Rect(cx - 200f, cy + 18f, 400f, 24f);
+        var r = new Rect(0f, cy + 16f * Ui.S, Screen.width, 24f * Ui.S);
         string prompt = Current != null ? Current.GetPrompt(this) : _hint;
         if (string.IsNullOrEmpty(prompt)) return;
         string text = (Current == null || prompt.StartsWith("Mantén") ? "" : "[F] ") + prompt;

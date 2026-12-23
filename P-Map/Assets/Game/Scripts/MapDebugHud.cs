@@ -126,7 +126,7 @@ public class MapDebugHud : MonoBehaviour
             info += _playerHealth.IsDead ? "  ·  MUERTO (Intro para levantarte)" : $"  ·  vida {Mathf.CeilToInt(_playerHealth.Current)}/{Mathf.CeilToInt(_playerHealth.max)}";
         Shadowed(new Rect(10, 10, 1200, 22), info);
         Shadowed(new Rect(10, 30, 1200, 22), "Tab ver el mapa · F2 descubrirlo todo · F3 viento · F4 marcar momento · F5 mapa nuevo · F6 repetir semilla · F7 ir a un suelo que se hunde · F8 pergaminos · F9 golem · F10 Cinder · F11 Sentinel... · F12 Brutus, Dozer, Boomer · C tumbarse · V sentidos de los monstruos · F1 ocultar · Esc soltar ratón");
-        Shadowed(new Rect(10, 50, 1200, 22), "Clic izq. espada · E hechizo (rueda / 1-9 elegir)   |   Antorcha: clic der. alzar (contra una pared: marcar) · Q lanzar · G soltar · R guardar   |   F usar / abrir · mantén F agarrar (+ clic izq. lanzar)");
+        Shadowed(new Rect(10, 50, 1200, 22), "Mantén clic der. sacar pergamino o poción (rueda / 1-8 elegir) · con ello en la mano, clic izq. usarlo (el pergamino se quema: hace falta fuego)   |   Antorcha: mantén clic izq. pintar y quemar · R taparla · Q lanzar · G soltar · agachado se tapa sola   |   F usar / abrir · mantén F agarrar (+ clic izq. lanzar)   |   I bolsa");
     }
 
     /// <summary>

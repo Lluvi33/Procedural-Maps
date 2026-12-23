@@ -161,7 +161,7 @@ public static class InventorySetup
         else _log.Add($"Fortaleza: un golpe de 20 quita {took:0}; Salvación evita la muerte (vida {hp.Current:0}) y se gasta");
         hp.Revive();
 
-        // Stamina: 5 s corriendo la vacían (agotado); con un objeto de Vigor queda el 40 %.
+        // Stamina: 5 s corriendo la vacían; con un objeto de Vigor queda el 40 %.
         float Run5()
         {
             fpc.RegenStamina(1000f);
@@ -170,7 +170,7 @@ public static class InventorySetup
         }
         yield return 2f;   // > regenDelay
         float without = Run5();
-        bool exhausted = fpc.Exhausted;
+        bool empty = fpc.OutOfStamina;
         yield return 2f;
         fpc.RegenStamina(1000f);
         var vigor = Make(LootSetup.GemPath, ItemEffect.Vigor);
@@ -178,8 +178,8 @@ public static class InventorySetup
         vigor.Interact(who);
         yield return 2f;
         float with = Run5();
-        if (without > 0.5f || !exhausted || with < 35f) Fail($"stamina: tras 5 s corriendo queda {without:0} (agotado {exhausted}); con Vigor {with:0}");
-        else _log.Add($"stamina: 5 s corriendo la vacían (agotado); con Vigor queda {with:0}");
+        if (without > 0.5f || !empty || with < 35f) Fail($"stamina: tras 5 s corriendo queda {without:0} (vacía {empty}); con Vigor {with:0}");
+        else _log.Add($"stamina: 5 s corriendo la vacían; con Vigor queda {with:0}");
         yield return 2f;
         fpc.RegenStamina(1000f);
 

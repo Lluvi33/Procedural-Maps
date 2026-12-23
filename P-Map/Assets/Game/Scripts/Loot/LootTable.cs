@@ -2,15 +2,17 @@ using ProcGen;
 using UnityEngine;
 
 /// <summary>
-/// Mesa del mapa: al colocarse (semilla) hay 'itemChance' de que tenga un objeto de 'pool' encima, en un sitio al azar del tablero.
+/// Mesa del mapa: al colocarse (semilla) hay 'fillChance' de que tenga un objeto de 'pool' encima, en un sitio al azar del tablero.
 /// Tiene física (Rigidbody + Grabbable): se empuja, la apartan las puertas, se vuelca.
 /// Online: sale de la semilla, igual en todos.
 /// </summary>
 public class LootTable : MonoBehaviour, IPlacedProp
 {
     public LootPool pool;
-    [Tooltip("Probabilidad de tener algo encima (2026-12-16: 0,35; antes 0,25).")]
-    [Range(0f, 1f)] public float itemChance = 0.35f;
+    [Tooltip("Probabilidad de tener algo encima. 2026-12-23 (el usuario: \"demasiados items en general\"): 0,12; antes 0,35 en 'itemChance' (renombrado: el prefab lo tenía guardado).")]
+    [Range(0f, 1f)] public float fillChance = 0.12f;
+    [Tooltip("Debajo se puede uno esconder (una estantería, no).")]
+    public bool hideUnder = true;
     [Tooltip("Lo más largo que cabe encima (m).")]
     public float maxItemLength = 1.36f;
     [Tooltip("Altura del tablero (m).")]
@@ -24,7 +26,7 @@ public class LootTable : MonoBehaviour, IPlacedProp
     // Debajo caben un jugador tumbado y los monstruos lo saben (2026-12-22).
     void Start()
     {
-        if (!Application.isPlaying || GetComponent<HidingSpot>() != null) return;
+        if (!Application.isPlaying || !hideUnder || GetComponent<HidingSpot>() != null) return;
         HidingSpot.Add(gameObject, "mesa", new Bounds(new Vector3(0f, 0.4f, 0f), new Vector3(1.4f, 0.8f, 0.8f)), 0.7f, new Vector3(1.4f, topHeight, 0.8f));
     }
 
@@ -32,7 +34,7 @@ public class LootTable : MonoBehaviour, IPlacedProp
     {
         if (Item != null) { if (Application.isPlaying) Destroy(Item); else DestroyImmediate(Item); }
         var rng = new PcgRandom((ulong)(uint)seed ^ 0x7AB1Eul);
-        var prefab = LootPool.Roll(pool, itemChance, rng, maxItemLength);
+        var prefab = LootPool.Roll(pool, fillChance, rng, maxItemLength);
         if (prefab == null) return;
         float sx = rng.Range(-100, 101) / 100f, sz = rng.Range(-100, 101) / 100f;
         int angle = rng.Range(360);

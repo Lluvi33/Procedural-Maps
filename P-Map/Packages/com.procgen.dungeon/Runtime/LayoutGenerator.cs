@@ -27,8 +27,16 @@ namespace ProcGen
         [Min(1)] public int targetModules = 40;
         [Tooltip("Si sale un mapa con menos módulos, se reintenta con otra semilla derivada. Solo si targetRooms = 0.")]
         [Min(1)] public int minModules = 15;
-        [Tooltip("Pisos (0 .. floors-1). Con más de uno y módulos de escalera, todos tendrán habitaciones.")]
-        [Min(1)] public int floors = 1;
+        [Tooltip("Pisos de la mazmorra, sin contar la entrada. Se empieza arriba y se baja; todos tienen habitaciones.")]
+        [Min(1)] public int depth = 3;
+        [Tooltip("Arriba del todo, una sala de entrada sola, con una escalera que baja al primer piso (2026-12-23). Solo con estilo Planned.")]
+        public bool entrance = true;
+        /// <summary>Niveles en total, contando la entrada. Ponerlo a 1 deja un solo piso sin entrada; a más, entrada y el resto.</summary>
+        public int floors
+        {
+            get => Mathf.Max(1, depth) + (entrance ? 1 : 0);
+            set { entrance = value > 1; depth = Mathf.Max(1, entrance ? value - 1 : 1); }
+        }
         [Tooltip("Une huecos que quedan enfrentados para crear bucles.")]
         public bool connectLoops = true;
         [Tooltip("Quita pasillos que no llevan a ninguna parte.")]
@@ -168,8 +176,8 @@ namespace ProcGen
                 layout.attempt = attempt;
                 int size = s.targetRooms > 0 ? st.Rooms : layout.modules.Count;
                 bool floorsOk = st.FloorsOk();
-                if (layout.valid && size >= needed && floorsOk) return layout;
-                int score = (layout.valid ? 100000 : 0) + (floorsOk ? 50000 : 0) + size;
+                if (layout.valid && size >= needed && floorsOk && st.TreasureOk) return layout;
+                int score = (layout.valid ? 100000 : 0) + (floorsOk ? 50000 : 0) + (st.TreasureOk ? 20000 : 0) + size;
                 if (best == null || score > bestScore) { best = layout; bestScore = score; }
             }
             if (warn) Debug.LogWarning($"[ProcGen] Semilla {seed}: sin mapa ideal tras {s.maxAttempts} intentos " +
@@ -241,7 +249,8 @@ namespace ProcGen
             public bool FloorsOk()
             {
                 if (!_multiFloor || (_s.targetRooms > 0 && _s.targetRooms < _s.floors)) return true;
-                foreach (int n in _roomsOnFloor) if (n < _minRoomsOnFloor) return false;
+                for (int y = 0; y < _roomsOnFloor.Length; y++)
+                    if (_roomsOnFloor[y] < (_s.entrance && y == _roomsOnFloor.Length - 1 ? 1 : _minRoomsOnFloor)) return false;   // la entrada es una sala
                 return true;
             }
 
@@ -261,7 +270,7 @@ namespace ProcGen
                     int planned = RunPlanned(rng);   // 1 bien, 0 no ha salido (se reintenta), -1 el set no tiene sus piezas
                     if (planned >= 0) { _failed = planned == 0; return; }
                 }
-                Place(0, Vector3Int.zero, 0);
+                Place(0, new Vector3Int(0, _s.floors - 1, 0), 0);   // arriba: se baja
 
                 // Por habitaciones, el tope de módulos es solo un seguro para no crecer sin fin.
                 int maxModules = _s.targetRooms > 0 ? 50 + _s.targetRooms * 20 : _s.targetModules;

@@ -5,7 +5,8 @@ using UnityEngine;
 /// Ráfaga de viento en línea recta (2026-12-22, petición: "puertas que se abren y se apagan las antorchas y calderos por
 /// ráfaga de viento en línea recta, no en toda la dungeon"). Recorre un pasillo de punta a punta (y un poco de las salas
 /// de cada lado) a <see cref="speed"/> m/s, en una franja de <see cref="halfWidth"/> × 2 de ancho:
-/// - apaga lo que arde: antorchas de pared, braseros, lámparas, antorchas tiradas... y la tuya, salvo si vas agachado;
+/// - apaga lo que arde: antorchas de pared, braseros, lámparas, antorchas tiradas... y la tuya, si el aire le da: con algo en medio
+///   (tu cuerpo, una puerta, un mueble) aguanta (<see cref="Airflow"/>);
 /// - empuja las puertas batientes (se abren de golpe en su sentido), lo ligero suelto y un poco a los jugadores.
 /// Aviso: suena el viento y, ~1,5 s antes de llegar, el fuego de delante echa chispas en su dirección y se levanta polvo.
 /// La lanza siempre un respiradero roto, desde su sitio y en su dirección (<see cref="WindVent"/>).
@@ -84,7 +85,7 @@ public class WindGust : MonoBehaviour
         if (_front > _length + 2f)
         {
             PlaytestLog.Write("VIENTO", $"Ráfaga de {_length:0} m: {_doused} fuego(s) apagado(s), {_doors} puerta(s) empujada(s). Jugador: " +
-                                        $"{(!PlayerHit ? "no le pilla" : TorchLost ? "le pilla y le apaga la antorcha" : _sheltered ? "le pilla agachado y salva la antorcha" : "le pilla (sin antorcha encendida)")}.");
+                                        $"{(!PlayerHit ? "no le pilla" : TorchLost ? "le pilla y le apaga la antorcha" : _sheltered ? "le pilla, pero algo tapa la llama y la salva" : "le pilla (sin antorcha encendida)")}.");
             Finished?.Invoke(this);
             Destroy(gameObject);
         }
@@ -92,7 +93,7 @@ public class WindGust : MonoBehaviour
 
     void Sweep(float lo, float hi)
     {
-        // Fuegos (también la antorcha en la mano: agachado la proteges).
+        // Fuegos (también la antorcha en la mano): solo si el aire les da.
         for (int i = Flammable.All.Count - 1; i >= 0; i--)
         {
             if (i >= Flammable.All.Count) continue;
@@ -103,10 +104,10 @@ public class WindGust : MonoBehaviour
             if (a < lo || a > hi || !InBand(p)) continue;
             _done.Add(f);
             // Tiene que verse desde el centro de la ráfaga (playtest 5: apagó a través de la pared la mecha de una sala cerrada).
-            if (!FireSystem.Clear(_from + _dir * Mathf.Clamp(a, 0.3f, _length - 0.3f) + Vector3.up * 1.5f, p, null, f)) continue;
+            if (!Airflow.Reaches(_from + _dir * Mathf.Clamp(a, 0.3f, _length - 0.3f) + Vector3.up * 1.5f, p, f)) continue;
             var torch = f.GetComponent<TorchItem>();
             var holder = torch != null && torch.Holder != null ? torch.Holder.GetComponentInParent<FirstPersonController>() : null;
-            if (holder != null && holder.IsCrouching) { _sheltered = true; continue; }
+            if (Airflow.Exposure(p, _dir, a, f) <= Airflow.Safe) { if (holder != null) _sheltered = true; continue; }
             if (holder != null) TorchLost = true;
             f.SetBurning(false);
             Motes.Sparks(p, 6, _dir * 3f);
@@ -129,7 +130,20 @@ public class WindGust : MonoBehaviour
             var fpc = c.GetComponentInParent<FirstPersonController>();
             if (fpc != null)
             {
-                if (_done.Add(fpc)) { fpc.Push(_dir * 2.5f); fpc.Shake(0.15f); PlayerHit = true; }
+                if (_done.Add(fpc)) 
+                {
+                    fpc.Push(_dir * 2.5f);
+                    fpc.Shake(0.15f);
+                    PlayerHit = true;
+                    // La brasa (llama tapada con la mano) se apaga igual si el aire le da.
+                    var hand = fpc.GetComponentInChildren<HandTorch>();
+                    if (hand != null && hand.Ember)
+                    {
+                        var at = hand.Current.Fire.FirePosition;
+                        if (Airflow.Exposure(at, _dir, Along(at), hand.Current.Fire) <= Airflow.Safe) _sheltered = true;
+                        else TorchLost |= hand.PutOut();
+                    }
+                }
                 continue;
             }
             var rb = c.attachedRigidbody;

@@ -43,11 +43,14 @@ public class BurnableWood : MonoBehaviour
         f.firePoint = fp;
         f.canIgnite = true;
         f.igniteTime = traits.igniteTime;
-        f.spreadsFire = true;
-        f.spreadRadius = kind == Kind.Item ? 0.35f : 0.6f;
+        f.spreadsFire = false;   // contagia su OnFire, con todo el volumen y las llamas
         f.catchRadius = Mathf.Min(box.extents.x, box.extents.z);
         f.contactSpace = w._visualRoot;
         f.contactBox = box;
+        var solids = new System.Collections.Generic.List<Collider>();
+        foreach (var c in w._visualRoot.GetComponentsInChildren<Collider>())
+            if (!c.isTrigger && !(c is MeshCollider mc && !mc.convex) && !(c is CharacterController)) solids.Add(c);
+        if (solids.Count > 0) f.contactSolids = solids.ToArray();
         f.lineOfSightIgnore = w._visualRoot;
         f.burnTime = w.burnTime;
         w.Fire = f;
@@ -57,11 +60,7 @@ public class BurnableWood : MonoBehaviour
 
         // Los fuegos del mapa que ya tenía al lado no lo prenden (ardería la sala nada más empezar).
         // Solo lo que se coloca con el mapa: algo que se deja después junto a un fuego sí prende.
-        var map = Time.time - Matter.MapTime < 2f ? FindAnyObjectByType<MapBuilder>() : null;
-        if (map != null && map.MapRoot != null)
-            foreach (var o in Flammable.All)
-                if (o != null && o != f && WallSpots.IsMapFire(o, map.MapRoot) && f.GapTo(o.FirePosition, o.catchRadius) < o.spreadRadius + 0.6f)
-                    (f.harmless ??= new List<Flammable>()).Add(o);
+        FireSystem.IgnoreMapFires(f);
 
         w._renderers = w._visualRoot.GetComponentsInChildren<Renderer>();
         w._colors = new Color[w._renderers.Length];
@@ -103,7 +102,7 @@ public class BurnableWood : MonoBehaviour
     void OnIgnited(Flammable f)
     {
         var fire = OnFire.Apply(_visualRoot.gameObject, burnTime + 0.5f);
-        if (fire != null) fire.damagePerSecond = 0f;
+        if (fire != null) { fire.damagePerSecond = 0f; fire.spreadRadius = kind == Kind.Item ? 0.35f : 0.5f; }
         PlaytestLog.Write("FUEGO", $"Arde {name} ({substance}; se rompe en {burnTime:0} s si no se apaga).");
         var mimic = Living;
         if (mimic == null) return;

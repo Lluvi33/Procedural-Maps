@@ -15,10 +15,11 @@ using UnityEngine.InputSystem;
 /// - un altar (<see cref="Altar"/>) y una biblioteca (estanterías que arden con pergaminos);
 /// - una sala del tesoro cerrada con llave y una secreta tras una pared falsa (<see cref="SealedDoor"/>), y muebles para
 ///   registrar por las demás (<see cref="Furniture"/>), en uno de los cuales está la llave;
-/// - el guardián del objeto del encargo (<see cref="GuardianTraits"/>) y <see cref="specialMonsters"/> al azar entre Screamer,
-///   Brutus, Dozer y Boomer (<see cref="ScreamerTraits"/>, <see cref="BrutusTraits"/>...), hechos
-///   sobre el monstruo de prueba del <see cref="MonsterSpawner"/>.
-/// El viento sale de respiraderos rotos y fijos (<see cref="WindVent"/>). Pruebas: F3 hace soplar ya el más cercano; F12 trae un especial.
+/// - el guardián del objeto del encargo (<see cref="GuardianTraits"/>), que ronda lejos de la sala del tesoro, y casi siempre un Brutus o un
+///   Dozer (<see cref="BrutusTraits"/>, <see cref="DozerTraits"/>), hechos sobre el monstruo de prueba del <see cref="MonsterSpawner"/>.
+///   El Boomer ya no sale (2026-12-23: "el monstruo del pulso es inútil").
+/// El viento es la corriente que se forma al abrir algunas puertas (<see cref="DoorDraft"/>). Los respiraderos de pared (<see cref="WindVent"/>)
+/// ya no salen (windVents = 0). Pruebas: F3 hace soplar ya la puerta más cercana; F12 trae un especial.
 /// Todo con primitivas en runtime (testeo); materiales sacados de DungeonMechanics y Expedition.
 /// </summary>
 [RequireComponent(typeof(MapBuilder))]
@@ -35,7 +36,7 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
     [Min(0)] public int gasRooms = 1;
     public bool altar = true;
     public bool library = true;
-    [Range(2, 6)] public int libraryScrolls = 4;
+    [Range(1, 6)] public int libraryScrolls = 2;
     [Tooltip("Saltos mínimos desde la sala inicial hasta una sala especial.")]
     [Min(1)] public int minHops = 2;
 
@@ -47,24 +48,32 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
 
     [Header("Muebles para registrar")]
     public bool furniture = true;
-    [Tooltip("Probabilidad de que un cofre de los añadidos lleve algo (los del mapa, 40 %). Casi todos vacíos: hay que buscar.")]
-    [Range(0f, 1f)] public float extraChestChance = 0.15f;
-    [Tooltip("De cada 100 salas: cuántas están casi vacías y cuántas son un almacén (muchos muebles juntos). El resto, normales.")]
-    [Range(0, 100)] public int bareRooms = 15;
-    [Range(0, 100)] public int storeRooms = 25;
-    [Tooltip("% de salas con una cama o un armario grande donde esconderse (2026-12-22).")]
-    [Range(0, 100)] public int hidingRooms = 55;
+    [Tooltip("Probabilidad de que un cofre de los añadidos lleve algo (los del mapa, 30 %). Casi todos vacíos: hay que buscar.")]
+    [Range(0f, 1f)] public float extraChestChance = 0.12f;
+    [Tooltip("Muebles por sala según su tamaño: pequeña (6 m), mediana (8 m) y grande (12 m o más). 2026-12-23 (\"habitaciones más llenas\").")]
+    public Vector3Int roomFurniture = new Vector3Int(4, 6, 10);
+    [Tooltip("% de salas casi vacías.")]
+    [Range(0, 100)] public int bareRooms = 8;
 
     [Header("Monstruos especiales")]
     public bool guardian = true;
-    [Tooltip("Cuántos de los especiales (Screamer, Brutus, Dozer, Boomer) salen en cada mapa, al azar y distintos.")]
-    [Range(0, 4)] public int specialMonsters = 2;
+    [Tooltip("Lo que hay que andar como mínimo desde el tesoro hasta el guardián, el Brutus o el Dozer (m). 2026-12-23 (el usuario: \"debería estar " +
+             "más lejos de la sala del tesoro, si no siempre es encuentro 100 % al coger el ítem\").")]
+    public float treasureDistance = 26f;
+    [Tooltip("Probabilidad de que el monstruo suelto del mapa sea un Brutus o un Dozer (los que le gustan al usuario) en vez de uno " +
+             "del MonsterSpawner. 2026-12-23 (el usuario: \"hay mucho enemigo y no sé ni qué hacen\"): antes salían 2 especiales ADEMÁS del otro; " +
+             "ahora, por mapa, el guardián y uno solo, para aprenderlos de uno en uno.")]
+    [Range(0f, 1f)] public float specialShare = 0.8f;
+    [Tooltip("Cuántos especiales salen cuando toca.")]
+    [Range(0, 4)] public int specialMonsters = 1;
     [Tooltip("Guillotinas (subidas) que se aseguran en las puertas más cercanas al Screamer, para que su grito cierre algo.")]
     [Min(0)] public int screamerGuillotines = 3;
 
     [Header("Viento")]
-    [Tooltip("Respiraderos rotos por mapa: el viento solo sale de ellos.")]
-    [Range(0, 6)] public int windVents = 3;
+    [Tooltip("Parte de las puertas batientes con corriente: una ráfaga breve al abrirlas (DoorDraft). Al menos una por mapa, si hay puertas.")]
+    [Range(0f, 1f)] public float draftyDoors = 0.7f;
+    [Tooltip("Respiraderos rotos por mapa. 0 desde el 2026-12-23 (el usuario: \"lo imaginaba más al abrir una puerta, no tanto una salida de aire en la pared\").")]
+    [Range(0, 6)] public int windVents = 0;
     [Tooltip("Segundos entre ráfagas de cada uno (fijo para cada respiradero).")]
     public Vector2 windPeriod = new Vector2(22f, 34f);
     public float windNear = 22f;
@@ -166,6 +175,7 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
             Debug.LogException(e);
             PlaytestLog.Write("EVENTOS", $"FALLO al colocar los eventos; hasta ahí: {_summary}");
         }
+        if (TryGetComponent<TreasureRoom>(out var treasure)) treasure.Release();
     }
 
     void Build(MapBuilder b)
@@ -310,7 +320,8 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
         if (altar && AltarPlaced == null) Skipped.Add("sin altar: no cabe en ninguna sala libre");
         if (library && !_summary.Contains("biblioteca")) Skipped.Add("sin biblioteca: no cabe en ninguna sala libre");
 
-        PlaceVents(b, new HashSet<int>(used), new PcgRandom(PcgRandom.Mix(layout.seed, 9750 + layout.attempt)));
+        PlaceDrafts(b, hops, new PcgRandom(PcgRandom.Mix(layout.seed, 9755 + layout.attempt)));
+        if (windVents > 0) PlaceVents(b, new HashSet<int>(used), new PcgRandom(PcgRandom.Mix(layout.seed, 9750 + layout.attempt)));
 
         // Muebles (antes que los monstruos, para que no salgan encima; no en las salas trampa ni en la biblioteca).
         if (furniture || Sealed.Count > 0) EnsureTemplates();
@@ -322,27 +333,36 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
         // Monstruos especiales.
         var spawner = GetComponent<MonsterSpawner>();
         var proto = spawner != null ? spawner.prefab : null;
+        int guardRoom = -1;
+        var goal = exp != null && exp.Objective != null ? exp.Objective.transform.position : Vector3.zero;
+        if (exp != null && exp.InTreasureRoom) goal = GetComponent<TreasureRoom>().Approach;
         if (proto != null && guardian && exp != null && exp.Objective != null)
         {
-            var at = exp.Objective.transform.position;
-            for (int i = 0; i < 8; i++)
+            guardRoom = GuardRoom(b, goal, objectiveRoom, hops, adj, rng, out var post, out float walk);
+            if (guardRoom >= 0)
             {
-                var off = Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward * 2.8f;
-                if (!NavMesh.SamplePosition(at + off, out var hit, 1.5f, NavMesh.AllAreas)) continue;
-                var mon = Instantiate(proto, hit.position, Quaternion.LookRotation(RoomArea.Flat(at - hit.position).normalized + Vector3.forward * 0.001f), b.MapRoot);
+                var mon = Instantiate(proto, post, Quaternion.Euler(0f, rng.Range(360), 0f), b.MapRoot);
                 mon.name = "Guardian";
                 Tint(mon, new Color(0.8f, 0.65f, 0.3f));
                 var g = mon.gameObject.AddComponent<GuardianTraits>();
                 g.quest = exp.Objective;
-                g.home = hit.position;
-                _summary += "guardián, ";
-                break;
+                g.home = post;
+                _summary += $"guardián en {guardRoom} (a {walk:0} m andando del tesoro, en {objectiveRoom}), ";
             }
         }
-        if (proto != null)
+        if (proto != null && spawner.WantOn(layout, 0) >= 0) FloorMonsters(b, spawner, proto, rooms, used, guardRoom, goal, objectiveRoom, hops, rng);
+        else if (proto != null && rng.Range(1000) < Mathf.RoundToInt(specialShare * 1000f) && specialMonsters > 0)
         {
-            var kinds = new List<string> { "Screamer", "Brutus", "Dozer", "Boomer" };
-            var free = rooms.FindAll(m => !used.Contains(m));
+            int before = spawner.Monsters.Count;
+            bool placed = false;
+            var kinds = new List<string> { "Brutus", "Dozer" };
+            var free = rooms.FindAll(m => !used.Contains(m) && m != guardRoom);
+            if (objectiveRoom >= 0)
+            {
+                // Tampoco al lado del tesoro.
+                var away = free.FindAll(m => WalkDistance(RoomArea.Of(b, m).Center, goal) >= treasureDistance);
+                if (away.Count > 0) free = away;
+            }
             for (int k = 0; k < specialMonsters && kinds.Count > 0 && free.Count > 0; k++)
             {
                 int pick = rng.Range(kinds.Count);
@@ -361,13 +381,184 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
                 int room = cands[rng.Range(cands.Count)];
                 free.Remove(room);
                 if (!NavMesh.SamplePosition(RoomArea.Of(b, room).Center, out var hit, 4f, NavMesh.AllAreas)) { Skipped.Add($"{kind}: sin sitio en {room}"); continue; }
+                if (!placed && before > 0) spawner.Clear();   // en su lugar, no además
+                placed = true;
                 Special(kind, proto, hit.position, Quaternion.Euler(0f, rng.Range(360), 0f), b.MapRoot);
                 _summary += kind == "Screamer" ? $"Screamer en {room} (+{GuillotinesNear(b, room, used)} guillotinas), " : $"{kind} en {room}, ";
             }
         }
-        if (guardian && !_summary.Contains("guardián")) Skipped.Add("sin guardián");
+        PoseStatues(b, new PcgRandom(PcgRandom.Mix(layout.seed, 9880 + layout.attempt)));
+        if (guardian && guardRoom < 0) Skipped.Add("sin guardián");
         PlaytestLog.Write("EVENTOS", _summary.Length > 0 ? _summary.TrimEnd(',', ' ') : "nada (no hay salas que valgan)");
         _summary = "";
+    }
+
+    /// <summary>
+    /// Los de cada piso (los ha puesto <see cref="MonsterSpawner"/>): el guardián ocupa el sitio de uno del suyo; los demás pasan a ser un
+    /// Brutus o un Dozer según <see cref="specialShare"/> (sin repetir) y se ponen en una sala libre, lejos del tesoro si se puede.
+    /// </summary>
+    void FloorMonsters(MapBuilder b, MonsterSpawner spawner, MonsterAI proto, List<int> rooms, List<int> used, int guardRoom, Vector3 goal, int objectiveRoom, int[] hops, PcgRandom rng)
+    {
+        var layout = b.CurrentLayout;
+        void Remove(MonsterAI x)
+        {
+            spawner.Monsters.Remove(x);
+            x.gameObject.SetActive(false);
+            if (Application.isPlaying) Destroy(x.gameObject); else DestroyImmediate(x.gameObject);
+        }
+        int DepthOf(MonsterAI x) { int m = b.ModuleIndexAt(x.transform.position + Vector3.up * 0.3f); return m < 0 ? 0 : layout.Depth(m); }
+        int guardDepth = guardRoom >= 0 ? layout.Depth(guardRoom) : -1;
+        var extra = guardDepth >= 0 ? spawner.Monsters.Find(x => DepthOf(x) == guardDepth) : null;
+        if (extra != null) Remove(extra);
+        var kinds = new List<string> { "Brutus", "Dozer" };
+        var taken = new List<int>(used);
+        if (guardRoom >= 0) taken.Add(guardRoom);
+        var placed = new List<int>();
+        var count = new int[layout.MaxDepth() + 1];
+        if (guardDepth >= 0) count[guardDepth]++;
+        foreach (var mon in new List<MonsterAI>(spawner.Monsters))
+        {
+            int d = DepthOf(mon);
+            count[d]++;
+            var free = spawner.RoomsOn(b, d, hops).FindAll(m => rooms.Contains(m) && !taken.Contains(m) && !Sealed.ContainsKey(m));
+            // Si no queda ninguna tranquila, cualquier otra del piso sin trampa ni gas (playtest 11: salía encima del guardián).
+            if (free.Count == 0)
+                free = AnyRoomOn(b, d).FindAll(m => m != guardRoom && m != objectiveRoom && !Sealed.ContainsKey(m) && !Traps.Exists(t => t.Room.module == m)
+                                                   && !Gases.Exists(g => g != null && g.Room.module == m) && !placed.Contains(m));
+            if (objectiveRoom >= 0 && free.Count > 1)
+            {
+                var walk = new Dictionary<int, float>();
+                foreach (int m in free) walk[m] = WalkDistance(RoomArea.Of(b, m).Center, goal);
+                var away = free.FindAll(m => walk[m] >= treasureDistance);
+                if (away.Count == 0) { free.Sort((x, y) => walk[y].CompareTo(walk[x])); away.Add(free[0]); }
+                free = away;
+            }
+            int room = free.Count > 0 ? free[rng.Range(free.Count)] : -1;
+            if (room >= 0) { taken.Add(room); placed.Add(room); }
+            var at = room >= 0 ? RoomArea.Of(b, room).Center : mon.transform.position;
+            if (kinds.Count == 0 || rng.Range(1000) >= Mathf.RoundToInt(specialShare * 1000f) || !NavMesh.SamplePosition(at, out var hit, 4f, NavMesh.AllAreas))
+            {
+                if (room >= 0) mon.Place(at);
+                _summary += $"{mon.KindName} en {room} (piso {d}), ";
+                continue;
+            }
+            int pick = rng.Range(kinds.Count);
+            Remove(mon);
+            spawner.Monsters.Add(Special(kinds[pick], proto, hit.position, Quaternion.Euler(0f, rng.Range(360), 0f), b.MapRoot));
+            _summary += $"{kinds[pick]} en {room} (piso {d}), ";
+            kinds.RemoveAt(pick);
+        }
+        for (int d = 0; d < count.Length; d++) _summary += $"{(d == 0 ? "monstruos: entrada" : $"piso {d}")} {count[d]}, ";
+    }
+
+    /// <summary>El Sentinel espera como una armadura expuesta: contra una pared de su sala, a la vista desde las puertas si se puede.</summary>
+    void PoseStatues(MapBuilder b, PcgRandom rng)
+    {
+        Physics.SyncTransforms();
+        foreach (var mon in MonsterAI.All)
+        {
+            if (mon == null || !mon.gameObject.activeInHierarchy || !mon.TryGetComponent<SentinelTraits>(out var statue)) continue;
+            int m = b.ModuleIndexAt(mon.transform.position + Vector3.up * 0.3f);
+            if (m < 0) continue;
+            var room = RoomArea.Of(b, m);
+            int best = -1;
+            Vector3 at = default, face = default;
+            for (int i = 0; i < 24; i++)
+            {
+                if (!room.WallSpot(rng, 2f, out var wall, out var normal)) break;
+                var p = wall + normal * 0.62f;
+                p.y = room.floorY;
+                if (!NavMesh.SamplePosition(p, out var hit, 0.4f, NavMesh.AllAreas) || !room.Contains(hit.position, 0.3f)) continue;
+                p = hit.position;
+                bool free = true;
+                foreach (var c in Physics.OverlapCapsule(p + Vector3.up * 0.55f, p + Vector3.up * 1.6f, 0.42f, ~0, QueryTriggerInteraction.Ignore))
+                    if (!c.transform.IsChildOf(mon.transform)) { free = false; break; }
+                if (!free || PressurePlate.All.Exists(x => x != null && (x.transform.position - p).sqrMagnitude < 2.2f)) continue;
+                int seen = 0;
+                foreach (var d in room.doors)
+                    if (!Physics.Linecast(d.pos - d.outward * 0.4f + Vector3.up * 1.6f, p + Vector3.up * 1.6f + normal * 0.45f, ~0, QueryTriggerInteraction.Ignore)) seen++;
+                if (seen <= best) continue;
+                best = seen;
+                at = p;
+                face = normal;
+                if (seen == room.doors.Count) break;
+            }
+            if (best < 0) { Skipped.Add($"Sentinel sin pared libre en {m}: se queda en medio"); continue; }
+            statue.Post(at, Quaternion.LookRotation(face));
+            _summary += $"Sentinel de estatua en {m} (se ve desde {best} de {room.doors.Count} puertas), ";
+        }
+    }
+
+    static List<int> AnyRoomOn(MapBuilder b, int depth)
+    {
+        var layout = b.CurrentLayout;
+        var list = new List<int>();
+        for (int m = 1; m < layout.modules.Count; m++)
+        {
+            var s = b.Shapes[layout.modules[m].def];
+            if (layout.Depth(m) == depth && s.Floors == 1 && s.def.HasTag("Room")) list.Add(m);
+        }
+        return list;
+    }
+
+    /// <summary>Metros andando entre dos puntos (infinito si no se llega).</summary>
+    static float WalkDistance(Vector3 a, Vector3 b)
+    {
+        var path = new NavMeshPath();
+        if (!NavMesh.SamplePosition(a, out var ha, 4f, NavMesh.AllAreas) || !NavMesh.SamplePosition(b, out var hb, 4f, NavMesh.AllAreas) ||
+            !NavMesh.CalculatePath(ha.position, hb.position, NavMesh.AllAreas, path) || path.status != NavMeshPathStatus.PathComplete) return float.PositiveInfinity;
+        float d = 0f;
+        for (int i = 1; i < path.corners.Length; i++) d += Vector3.Distance(path.corners[i - 1], path.corners[i]);
+        return d;
+    }
+
+    /// <summary>
+    /// Dónde ronda el guardián: una sala a <see cref="treasureDistance"/> m o más del tesoro andando (y no mucho más: tiene que poder
+    /// venir), lejos de la entrada y, si puede ser, no una por la que haya que pasar por fuerza. -1 si no hay.
+    /// </summary>
+    int GuardRoom(MapBuilder b, Vector3 treasure, int objectiveRoom, int[] hops, List<int>[] adj, PcgRandom rng, out Vector3 post, out float walk)
+    {
+        post = default;
+        walk = 0f;
+        var layout = b.CurrentLayout;
+        var spots = new List<(int m, Vector3 at, float walk, int rank)>();
+        var spawner = GetComponent<MonsterSpawner>();
+        int deepest = layout.MaxDepth(), noMonsters = spawner != null && deepest >= spawner.firstFloor ? spawner.firstFloor : 0;   // pisos sin monstruos
+        int best = int.MaxValue;
+        for (int m = 1; m < layout.modules.Count; m++)
+        {
+            var s = b.Shapes[layout.modules[m].def];
+            if (!s.def.HasTag("Room") || s.Floors != 1 || m == objectiveRoom || Sealed.ContainsKey(m) || hops[m] < 2 || s.def.HasTag("FragileRoom")) continue;
+            if (noMonsters > layout.Depth(m)) continue;
+            bool trap = false;
+            foreach (var t in Traps) if (t.Room.module == m) trap = true;
+            foreach (var g in Gases) if (g != null && RoomArea.Of(b, m).Contains(g.transform.position, -0.5f)) trap = true;
+            if (trap || !NavMesh.SamplePosition(RoomArea.Of(b, m).Center, out var hit, 4f, NavMesh.AllAreas)) continue;
+            float d = WalkDistance(hit.position, treasure);
+            if (float.IsInfinity(d)) continue;
+            int rank = (d < treasureDistance ? 4 : 0) + (OnlyWay(m, objectiveRoom, adj) ? 2 : 0) + (d > treasureDistance * 2.6f || layout.Depth(m) < deepest ? 1 : 0);   // mejor en el piso del tesoro
+            spots.Add((m, hit.position, d, rank));
+            best = Mathf.Min(best, rank);
+        }
+        if (spots.Count == 0) return -1;
+        spots.RemoveAll(x => x.rank != best);
+        if (best >= 4) spots.Sort((x, y) => x.walk != y.walk ? y.walk.CompareTo(x.walk) : x.m.CompareTo(y.m));   // todas cerca: la más lejana
+        var pick = best >= 4 ? spots[0] : spots[rng.Range(spots.Count)];
+        post = pick.at;
+        walk = pick.walk;
+        return pick.m;
+    }
+
+    /// <summary>¿Hay que pasar por el módulo m para ir de la entrada a 'to'?</summary>
+    static bool OnlyWay(int m, int to, List<int>[] adj)
+    {
+        if (to < 0) return false;
+        var seen = new bool[adj.Length];
+        var q = new Queue<int>();
+        seen[0] = seen[m] = true;
+        q.Enqueue(0);
+        while (q.Count > 0) { int a = q.Dequeue(); if (a == to) return false; foreach (int c in adj[a]) if (!seen[c]) { seen[c] = true; q.Enqueue(c); } }
+        return true;
     }
 
     /// <summary>
@@ -440,7 +631,7 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
     {
         var spawner = GetComponent<MonsterSpawner>();
         if (spawner == null || spawner.prefab == null || Player == null) return;
-        var kind = new[] { "Brutus", "Dozer", "Boomer", "Screamer" }[_nextSpecial++ % 4];
+        var kind = new[] { "Brutus", "Dozer", "Screamer" }[_nextSpecial++ % 3];
         for (int i = 0; i < 24; i++)
         {
             var at = Player.position + Quaternion.Euler(0f, i * 15f, 0f) * Player.forward * 9f;
@@ -566,7 +757,7 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
                 li.effectRolled = true;
             }
             int chests = 0;
-            for (int i = 0; i < 3; i++) { var full = props.PlaceOne(b, _templates.fullChest, kv.Key, rng, 44); if (full == null) continue; chests++; var mech = GetComponent<DungeonMechanics>(); if (mech != null) mech.AddWood(full); }
+            for (int i = 0; i < 2; i++) { var full = props.PlaceOne(b, _templates.fullChest, kv.Key, rng, 44); if (full == null) continue; chests++; var mech = GetComponent<DungeonMechanics>(); if (mech != null) mech.AddWood(full); }
             PlaytestLog.Write("EVENTOS", $"{(kv.Value == SealedDoor.Mode.Key ? "Sala con llave" : "Sala secreta")} en el módulo {kv.Key}: {area.doors.Count} puerta(s), pedestal y {chests} cofre(s) llenos.");
         }
     }
@@ -625,12 +816,37 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
         PlaytestLog.Write("SELLADA", $"{(d.mode == SealedDoor.Mode.Key ? "Sala con llave" : "Sala secreta")} ({d.module}) abierta con {how}.");
     }
 
+    static DungeonEvents _self;
+    /// <summary>Un aviso corto en el centro de la pantalla.</summary>
+    public static void Notify(string text, float seconds)
+    {
+        if (_self == null) _self = FindAnyObjectByType<DungeonEvents>();
+        if (_self == null) return;
+        _self._notice = text;
+        _self._noticeUntil = Time.time + seconds;
+    }
+
     void OnGUI()
     {
         if (KeyItem.Held <= 0 && Time.time >= _noticeUntil) return;
         if (_keyStyle == null) { _keyStyle = new GUIStyle(GUI.skin.label) { fontSize = 16, alignment = TextAnchor.MiddleCenter }; _keyStyle.normal.textColor = new Color(1f, 0.87f, 0.5f); }
-        if (Time.time < _noticeUntil) GUI.Label(new Rect(0f, Screen.height * 0.3f, Screen.width, 30f), _notice, _keyStyle);
-        if (KeyItem.Held > 0) GUI.Label(new Rect(Screen.width * 0.5f + 150f, Screen.height - 130f, 160f, 24f), "Llave de hierro", _keyStyle);
+        _keyStyle.fontSize = Ui.Font(16f);
+        if (Time.time < _noticeUntil)
+        {
+            // Sombra: sobre la llama no se leía.
+            var c = _keyStyle.normal.textColor;
+            _keyStyle.normal.textColor = new Color(0f, 0f, 0f, 0.85f);
+            GUI.Label(new Rect(1.5f, Screen.height * 0.3f + 1.5f, Screen.width, 30f * Ui.S), _notice, _keyStyle);
+            _keyStyle.normal.textColor = c;
+            GUI.Label(new Rect(0f, Screen.height * 0.3f, Screen.width, 30f * Ui.S), _notice, _keyStyle);
+        }
+        if (KeyItem.Held > 0 && FirstPersonController.InputLocked && Event.current.type == EventType.Repaint)
+        {
+            float s = Ui.S;   // a la derecha, a la altura de la barra (con la bolsa abierta sale en ella)
+            var r = new Rect(Screen.width - 62f * s, Screen.height - 64f * s, 46f * s, 46f * s);
+            Ui.Box(r, Ui.Back, 8f * s);
+            Ui.Icon(new Rect(r.x + 6f * s, r.y + 6f * s, 34f * s, 34f * s), ItemIcons.Of("key"));
+        }
     }
 
     // ------------------------------------------------------------------ muebles
@@ -648,28 +864,41 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
             foreach (var e in props.entries)
                 if (e.prefab != null && e.prefab.TryGetComponent<LootChest>(out var lc)) chestPrefab = lc;
         if (chestPrefab == null) { Skipped.Add("muebles: no hay prefab de cofre en el PropPlacer"); return; }
-        _templates = new Furniture.Templates(transform, woodMaterial, ironMaterial, chestPrefab, extraChestChance);
+        var torches = GetComponent<TorchPlacer>();
+        _templates = new Furniture.Templates(transform, woodMaterial, ironMaterial, stoneMaterial, chestPrefab, extraChestChance,
+                                              torches != null && torches.torchPrefab != null && torches.torchPrefab.Fire != null ? torches.torchPrefab.Fire.flame : null);
     }
 
     /// <summary>
-    /// Cofres casi siempre vacíos (a veces 2 o 3 juntos), cajas (a veces apiladas), cómodas y armarios, contra las paredes de las
-    /// salas. Cada sala saca un carácter: casi vacía, normal o almacén.
+    /// De qué es cada sala: qué muebles lleva, por orden (los primeros entran seguro). 2026-12-23 (el usuario: "me faltan habitaciones
+    /// más llenas, muebles donde pueda haber cosas, esconderse, usar"): antes salían sueltos y al azar, 1-5 por sala.
+    /// L mesa larga · D escritorio · W armario · M cómoda · R estantería · S sacos · X cajas · C cofres · K candelabro.
+    /// </summary>
+    static readonly (string name, string pieces)[] Themes =
+    {
+        ("comedor", "LRKCSRMX"), ("estudio", "DMRKWCDS"), ("vestidor", "WMKCWMDX"), ("despensa", "RSXRKSXC"), ("almacén", "XSXCRXWS"), ("taller", "DXRSLKCX"),
+    };
+
+    /// <summary>
+    /// Amuebla las salas contra las paredes (sin tapar puertas ni cerrar el paso): cada una es de un tipo (<see cref="Themes"/>) y lleva
+    /// tantos muebles como le tocan por tamaño. Pocas están casi vacías.
     /// </summary>
     void Furnish(MapBuilder b, List<int> used, int libraryRoom, PcgRandom rng)
     {
         FurniturePlaced = 0;
+        RoomKinds.Clear();
         var props = GetComponent<PropPlacer>();
         var dm = GetComponent<DungeonMechanics>();
         if (_templates == null) return;
 
         var layout = b.CurrentLayout;
-        int chests = 0, crates = 0, drawers = 0, wardrobes = 0, stores = 0, beds = 0, closets = 0;
-        var hideRng = new PcgRandom(PcgRandom.Mix(layout.seed, 9860 + layout.attempt));
-        GameObject Put(PropPlacer.Entry e, int m, int index, Vector3? near = null)
+        var counts = new SortedDictionary<string, int>(System.StringComparer.Ordinal);
+        GameObject Count(GameObject go, string what)
         {
-            var go = props.PlaceOne(b, e, m, rng, index, near);
             if (go == null) return null;
             FurniturePlaced++;
+            counts.TryGetValue(what, out int n);
+            counts[what] = n + 1;
             if (dm != null) dm.AddWood(go);
             return go;
         }
@@ -682,55 +911,77 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
             if (trap) continue;
             var area = RoomArea.Of(b, m);
             float size = area.bounds.size.x * area.bounds.size.z;
-            int count = size < 40f ? 1 + rng.Range(2) : size < 80f ? 2 + rng.Range(2) : 3 + rng.Range(3);
-            int mood = rng.Range(100);
-            bool store = mood >= 100 - storeRooms;
-            if (mood < bareRooms) count = rng.Range(2);
-            else if (store) { count += 2; stores++; }
-            // Un sitio donde esconderse, antes que lo demás para que quepa (además de las mesas).
-            if (hideRng.Range(100) < hidingRooms)
+            int want = size < 40f ? roomFurniture.x : size < 80f ? roomFurniture.y : roomFurniture.z;
+            if (rng.Range(100) < bareRooms) want = 2;
+            var theme = Themes[rng.Range(Themes.Length)];
+            var zones = PropPlacer.DoorZones(b, m);
+            GameObject Put(PropPlacer.Entry e, int index, string what, Vector3? near = null) => Count(props.PlaceOne(b, e, m, rng, index, near), what);
+
+            // Suelto junto a un mueble o encima: no estorba al paso (pesa poco), pero no va delante de una puerta.
+            void Loose(GameObject prefab, Transform by, Vector3 local, string what, bool floor)
             {
-                bool bed = hideRng.Range(100) < 60;
-                if (Put(bed ? _templates.bed : _templates.closet, m, bed ? 44 : 45) != null) { if (bed) beds++; else closets++; }
-                else if (Put(bed ? _templates.closet : _templates.bed, m, bed ? 45 : 44) != null) { if (bed) closets++; else beds++; }
+                var p = by.TransformPoint(local);
+                if (floor && (WalkCheck.NearDoor(zones, p, 0.2f) || !Physics.Raycast(p + Vector3.up * 0.4f, Vector3.down, 0.6f, ~0, QueryTriggerInteraction.Ignore)
+                              || Physics.CheckBox(p + Vector3.up * 0.3f, new Vector3(0.18f, 0.22f, 0.18f), by.rotation, ~0, QueryTriggerInteraction.Ignore))) return;
+                var go = Instantiate(prefab, p, by.rotation * Quaternion.Euler(0f, rng.Range(360), 0f), by.parent);
+                go.name = prefab.name;
+                Count(go, what);
+                Physics.SyncTransforms();
             }
-            for (int i = 0; i < count; i++)
+
+            int placed = 0;
+            for (int i = 0; i < want + 5 && placed < want; i++)
             {
-                int kind = rng.Range(100);
-                int chestTo = 35, crateTo = store ? 80 : 60, drawersTo = store ? 90 : 82;
-                if (kind < chestTo)
+                char kind = theme.pieces[i % theme.pieces.Length];
+                GameObject first = null;
+                switch (kind)
                 {
-                    var first = Put(_templates.chest, m, 40);
-                    if (first == null) continue;
-                    chests++;
-                    // Juntos: uno o dos más a su lado.
-                    int more = rng.Range(100) < 45 ? 1 + rng.Range(2) : 0;
-                    for (int k = 0; k < more; k++)
-                        if (Put(_templates.chest, m, 40, first.transform.position + first.transform.right * (k == 0 ? 1f : -1f)) != null) chests++;
+                    case 'L':
+                        first = Put(_templates.longTable, 50, "mesas largas");
+                        if (first == null) break;
+                        for (int k = 0; k < 3; k++) if (rng.Range(100) < 70) Loose(_templates.stool, first.transform, new Vector3(-0.7f + k * 0.7f, 0.01f, 0.74f + rng.Range(14) / 100f), "taburetes", true);
+                        if (rng.Range(100) < 60) Loose(_templates.candle, first.transform, new Vector3(-0.15f, 0.865f, -0.3f), "velas", false);
+                        break;
+                    case 'D':
+                        first = Put(_templates.desk, 51, "escritorios");
+                        if (first == null) break;
+                        Loose(_templates.stool, first.transform, new Vector3(-0.2f, 0.01f, 0.62f + rng.Range(14) / 100f), "taburetes", true);
+                        Loose(_templates.candle, first.transform, new Vector3(-0.56f, 0.81f, -0.16f), "velas", false);
+                        break;
+                    case 'W': first = Put(_templates.wardrobe, 43, "armarios"); break;
+                    case 'M': first = Put(_templates.drawers, 42, "cómodas"); break;
+                    case 'R': first = Put(_templates.rack, 52, "estanterías"); break;
+                    case 'S': first = Put(_templates.sacks, 53, "sacos"); break;
+                    case 'K': first = Put(_templates.candelabrum, 54, "candelabros"); break;
+                    case 'C':
+                        first = Put(_templates.chest, 40, "cofres");
+                        if (first != null && rng.Range(100) < 30) Put(_templates.chest, 40, "cofres", first.transform.position + first.transform.right);
+                        break;
+                    default:
+                        first = Put(_templates.crate, 41, "cajas");
+                        if (first == null) break;
+                        if (rng.Range(100) < 55) Put(_templates.crate, 41, "cajas", first.transform.position + first.transform.right * 0.66f);
+                        if (rng.Range(100) < 45)
+                        {
+                            // Otra encima (no cambia el paso: ocupa el mismo suelo).
+                            var top = Instantiate(_templates.crate.prefab, first.transform.position + Vector3.up * 0.56f, first.transform.rotation * Quaternion.Euler(0f, rng.Range(30) - 15, 0f), first.transform.parent);
+                            top.name = first.name + "_top";
+                            top.GetComponent<Furniture>().OnPlaced((int)(PcgRandom.Mix(layout.seed, 49000 + m * 16 + i) & 0x7FFFFFFF));
+                            Count(top, "cajas");
+                        }
+                        break;
                 }
-                else if (kind < crateTo)
-                {
-                    var first = Put(_templates.crate, m, 41);
-                    if (first == null) continue;
-                    crates++;
-                    if (rng.Range(100) < 55 && Put(_templates.crate, m, 41, first.transform.position + first.transform.right * 0.66f) != null) crates++;
-                    if (rng.Range(100) < 35)
-                    {
-                        // Otra encima (no cambia el paso: ocupa el mismo suelo).
-                        var top = Instantiate(_templates.crate.prefab, first.transform.position + Vector3.up * 0.56f, first.transform.rotation * Quaternion.Euler(0f, rng.Range(30) - 15, 0f), first.transform.parent);
-                        top.name = first.name + "_top";
-                        top.GetComponent<Furniture>().OnPlaced((int)(PcgRandom.Mix(layout.seed, 49000 + m * 16 + i) & 0x7FFFFFFF));
-                        if (dm != null) dm.AddWood(top);
-                        crates++;
-                        FurniturePlaced++;
-                    }
-                }
-                else if (kind < drawersTo) { if (Put(_templates.drawers, m, 42) != null) drawers++; }
-                else if (Put(_templates.wardrobe, m, 43) != null) wardrobes++;
+                if (first != null) placed++;
             }
+            RoomKinds[m] = theme.name;
         }
-        _summary += $"muebles: {chests} cofres, {crates} cajas, {drawers} cómodas, {wardrobes} armarios ({stores} almacenes); para esconderse: {beds} camas, {closets} armarios grandes, ";
+        var list = new List<string>();
+        foreach (var kv in counts) list.Add($"{kv.Value} {kv.Key}");
+        _summary += "muebles: " + string.Join(", ", list) + "; ";
     }
+
+    /// <summary>De qué es cada sala amueblada (registro y pruebas).</summary>
+    public Dictionary<int, string> RoomKinds { get; } = new Dictionary<int, string>();
 
     // ------------------------------------------------------------------ biblioteca
 
@@ -826,9 +1077,45 @@ public class DungeonEvents : MonoBehaviour, IGeneratedOrder
         if (test) Gust();
     }
 
-    /// <summary>Pruebas (F3): sopla ya el respiradero más cercano.</summary>
+    /// <summary>Puertas batientes con corriente: cuáles y hacia dónde soplan, de la semilla.</summary>
+    void PlaceDrafts(MapBuilder b, int[] hops, PcgRandom rng)
+    {
+        var placer = b.GetComponent<DoorPlacer>();
+        if (placer == null || placer.SwingDoors.Count == 0) return;
+        int sure = rng.Range(placer.SwingDoors.Count), n = 0;
+        for (int i = 0; i < placer.SwingDoors.Count; i++)
+        {
+            bool yes = rng.Range(1000) < Mathf.RoundToInt(draftyDoors * 1000f) || i == sure, forward = rng.Range(2) == 0;
+            var door = placer.SwingDoors[i];
+            if (!yes || door == null) continue;
+            // El aire sube de lo hondo hacia la entrada: a quien llega explorando le da de cara (playtest 11: la mitad le daba por la espalda).
+            if (door.Id >= 0 && door.Id < b.CurrentLayout.links.Count)
+            {
+                var l = b.CurrentLayout.links[door.Id];
+                if (hops[l.moduleA] != hops[l.moduleB])
+                {
+                    bool a = hops[l.moduleA] < hops[l.moduleB];
+                    var outward = b.Instances[a ? l.moduleA : l.moduleB].GetConnectors()[a ? l.connA : l.connB].transform.forward;
+                    forward = Vector3.Dot(door.transform.forward, outward) < 0f;
+                }
+            }
+            DoorDraft.Create(door, forward);
+            n++;
+        }
+        _summary += $"corriente en {n} de {placer.SwingDoors.Count} puertas, ";
+    }
+
+    /// <summary>Pruebas (F3): sopla ya la puerta con corriente más cercana (o el respiradero, si los hay).</summary>
     public bool Gust()
     {
+        DoorDraft near = null;
+        float dd = float.PositiveInfinity;
+        foreach (var v in DoorDraft.All)
+        {
+            float k = Player != null ? (v.transform.position - Player.position).magnitude : float.PositiveInfinity;
+            if (k < dd) { dd = k; near = v; }
+        }
+        if (near != null) { near.Blow(); return true; }
         WindVent best = null;
         float d = float.PositiveInfinity;
         foreach (var v in Vents)

@@ -123,9 +123,10 @@ namespace ProcGen.EditorTools
             }
             EditorGUILayout.IntSlider(s.FindPropertyRelative("corridorPercent"), 25, 300,
                 new GUIContent("Pasillos (%)", "100 = normal. Menos = habitaciones más juntas. Más = recorridos más largos."));
-            var floors = s.FindPropertyRelative("floors");
-            EditorGUILayout.IntSlider(floors, 1, 3, new GUIContent("Pisos"));
-            if (floors.intValue > 1 && _shapes != null && !HasVerticalModules())
+            var floors = s.FindPropertyRelative("depth");
+            EditorGUILayout.IntSlider(floors, 1, 5, new GUIContent("Pisos", "Sin contar la entrada. Se empieza arriba y se baja."));
+            EditorGUILayout.PropertyField(s.FindPropertyRelative("entrance"), new GUIContent("Entrada arriba", "Una sala sola con una escalera que baja al primer piso."));
+            if ((floors.intValue > 1 || s.FindPropertyRelative("entrance").boolValue) && _shapes != null && !HasVerticalModules())
                 EditorGUILayout.HelpBox("El ModuleSet no tiene ningún módulo de escalera ni de agujero: el mapa saldrá en un solo piso.", MessageType.Warning);
 
             Title("Forma");

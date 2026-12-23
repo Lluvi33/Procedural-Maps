@@ -10,7 +10,8 @@ using UnityEngine;
 public class LootSpot : MonoBehaviour, IPlacedProp
 {
     public LootPool pool;
-    [Range(0f, 1f)] public float itemChance = 1f;
+    [Tooltip("2026-12-23 (\"demasiados items\"): 0,2; antes siempre (1 en 'itemChance', renombrado: el prefab lo tenía guardado).")]
+    [Range(0f, 1f)] public float fillChance = 0.2f;
 
     /// <summary>El objeto que ha salido (null = nada, o ya lo han cogido).</summary>
     public GameObject Item { get; private set; }
@@ -19,7 +20,7 @@ public class LootSpot : MonoBehaviour, IPlacedProp
     {
         if (Item != null) { if (Application.isPlaying) Destroy(Item); else DestroyImmediate(Item); }
         var rng = new PcgRandom((ulong)(uint)seed ^ 0x5B07ul);
-        var prefab = LootPool.Roll(pool, itemChance, rng);
+        var prefab = LootPool.Roll(pool, fillChance, rng);
         if (prefab == null) return;
         int angle = rng.Range(360);
         // El sitio mira a la sala (+Z) con su X a lo largo de la pared; los objetos largos están tumbados a lo largo de su X.

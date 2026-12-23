@@ -27,6 +27,8 @@ public static class MapSetup
         void Fail(string m) { ok = false; Debug.LogError("[Test] Mapa: " + m); }
         if (map == null) { Fail("el MapBuilder no tiene DungeonMap"); return false; }
 
+        int levels = builder.settings.floors;
+        builder.settings.floors = 1;   // un solo piso para la prueba (se deja como estaba al final)
         builder.Generate(4242);
         map.Build(builder);
         var layout = builder.CurrentLayout;
@@ -87,6 +89,7 @@ public static class MapSetup
 
         Debug.Log($"[Test] Mapa: {map.FloorTexture(0).width}×{map.FloorTexture(0).height} px; descubrir, puertas y paredes " + (ok ? "OK" : "con fallos"));
         builder.Clear();
+        builder.settings.floors = levels;
         EditorSceneManager.SaveScene(scene);
         return ok;
     }
@@ -100,9 +103,10 @@ public static class MapSetup
         // A medio explorar: la sala inicial y lo que hay a 3 puertas o menos.
         var dist = Populator.Distances(builder.CurrentLayout);
         for (int m = 0; m < dist.Length; m++) if (dist[m] >= 0 && dist[m] <= 3) map.Visit(m);
-        Save(map.ComposePreview(0, builder.GetSpawnPoint().position), System.IO.Path.Combine(dir, $"map_{seed}_dungeonmap_partial.png"));
+        int first = Mathf.Max(0, builder.CurrentLayout.modules[0].cell.y - 1);   // el primer piso: la entrada es una sala sola
+        Save(map.ComposePreview(first, builder.GetSpawnPoint().position), System.IO.Path.Combine(dir, $"map_{seed}_dungeonmap_partial.png"));
         map.RevealAll = true;
-        Save(map.ComposePreview(0, builder.GetSpawnPoint().position), System.IO.Path.Combine(dir, $"map_{seed}_dungeonmap_all.png"));
+        Save(map.ComposePreview(first, builder.GetSpawnPoint().position), System.IO.Path.Combine(dir, $"map_{seed}_dungeonmap_all.png"));
         map.RevealAll = false;
     }
 

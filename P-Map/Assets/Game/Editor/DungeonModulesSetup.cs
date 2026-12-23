@@ -19,6 +19,8 @@ using UnityEngine;
 /// Salas cuyo suelo se hunde (2026-12-14): Room_FragileMedium 8×8 (zona frágil de 4×4 en el centro) y Room_FragileLarge 12×12
 /// (7×7), cada una con su sala de abajo (...Landing, mismo tamaño y el techo abierto igual). Las pone el generador juntas, con
 /// el mismo giro (alignLanding), en un piso con otro debajo; el suelo frágil (FragileFloorPlacer) tapa la zona.
+/// Sala del tesoro (2026-12-23, petición: "una sala especial mucho más grande"): Room_Treasure 20×20 con cuatro columnas. Una por mapa, lejos de la
+/// entrada (DungeonPlanner.PlanTreasure); el altar lo monta TreasureRoom en Play.
 /// Al compilar, si el set aún tiene los módulos de antes, los sustituye solo (una vez). También: menú Tools → ProcGen → 8.
 /// </summary>
 [InitializeOnLoad]
@@ -41,7 +43,7 @@ public static class DungeonModulesSetup
 
     static readonly string[] Names =
         { "Room_Small", "Room_Medium", "Room_Large", "Corridor_Run_2..40", "Corridor_Stairs",
-          "Room_FragileMedium(+Landing)", "Room_FragileLarge(+Landing)" };
+          "Room_FragileMedium(+Landing)", "Room_FragileLarge(+Landing)", "Room_Treasure" };
 
     public const int MinRun = 2, MaxRun = 40;   // largos de los pasillos de una pieza (m)
     const float SideDoorStep = 6f;              // puertas laterales cada 6 m (pasillos de 10 m o más)
@@ -66,6 +68,8 @@ public static class DungeonModulesSetup
             }
             else if (set != null && AssetDatabase.LoadAssetAtPath<ModuleDefinition>($"{DefsDir}/MD_Room_FragileMedium.asset") == null)
                 AddFragileRooms(set);
+            else if (set != null && AssetDatabase.LoadAssetAtPath<ModuleDefinition>($"{DefsDir}/MD_Room_Treasure.asset") == null)
+                AddTreasureRoom(set);
             else if (set != null && DoorsOutdated())
             {
                 // 2026-12-16: puertas de 2,6 × 3,2 m (DoorSize) para que pasen los monstruos. Los conectores no se mueven: los
@@ -132,6 +136,8 @@ public static class DungeonModulesSetup
         // 5. Salas cuyo suelo se hunde, cada una con la de abajo.
         var fragile = BuildFragile(mats);
 
+        var treasure = BuildTreasure(mats);
+
         // 6. Tapón para las uniones anchas que no se usan.
         var largePlug = AssetDatabase.LoadAssetAtPath<GameObject>(LargePlugPath);
         if (largePlug == null) largePlug = BuildLargePlug(wall);
@@ -148,6 +154,7 @@ public static class DungeonModulesSetup
         set.modules.AddRange(runs);
         set.modules.Add(stairs);
         set.modules.AddRange(fragile);
+        set.modules.Add(treasure);
         set.largePlugPrefab = largePlug;
         if (set.doorPrefab == null) set.doorPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Prefabs/Parts/PG_DoorFrame.prefab");
         if (set.plugPrefab == null) set.plugPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Prefabs/Parts/PG_Plug.prefab");
@@ -164,13 +171,7 @@ public static class DungeonModulesSetup
     public static void AddFragileRooms(ModuleSet set)
     {
         Debug.Log("[Setup] Añadiendo las salas cuyo suelo se hunde (Room_FragileMedium / Room_FragileLarge y sus salas de abajo)...");
-        var mats = new Mats
-        {
-            floor = Mat("M_Floor", new Color(0.50f, 0.50f, 0.53f)),
-            wall = Mat("M_Wall", new Color(0.92f, 0.90f, 0.86f)),
-            ceil = Mat("M_Ceiling", new Color(0.68f, 0.68f, 0.72f)),
-            corridor = Mat("M_CorridorFloor", new Color(0.42f, 0.48f, 0.60f)),
-        };
+        var mats = DefaultMats();
         var defs = BuildFragile(mats);
         set.modules.RemoveAll(d => d == null);
         foreach (var d in defs)
@@ -179,6 +180,43 @@ public static class DungeonModulesSetup
         EditorUtility.SetDirty(set);
         AssetDatabase.SaveAssets();
         Debug.Log($"[Setup] Salas que se hunden añadidas a {ProjectSetup.SetPath} (versión {set.version}).");
+    }
+
+    static Mats DefaultMats() => new Mats
+    {
+        floor = Mat("M_Floor", new Color(0.50f, 0.50f, 0.53f)),
+        wall = Mat("M_Wall", new Color(0.92f, 0.90f, 0.86f)),
+        ceil = Mat("M_Ceiling", new Color(0.68f, 0.68f, 0.72f)),
+        corridor = Mat("M_CorridorFloor", new Color(0.42f, 0.48f, 0.60f)),
+    };
+
+    /// <summary>Con el set ya rehecho: añade solo la sala del tesoro, sin tocar los demás módulos.</summary>
+    public static void AddTreasureRoom(ModuleSet set)
+    {
+        var def = BuildTreasure(DefaultMats());
+        set.modules.RemoveAll(d => d == null);
+        if (!set.modules.Contains(def)) set.modules.Add(def);
+        set.version++;
+        EditorUtility.SetDirty(set);
+        AssetDatabase.SaveAssets();
+        Debug.Log($"[Setup] Sala del tesoro (Room_Treasure, 20×20 m) añadida a {ProjectSetup.SetPath} (versión {set.version}).");
+    }
+
+    /// <summary>Sala del tesoro: 20×20 m, puertas en el centro de cada lado y cuatro columnas a 5 m de las paredes.</summary>
+    static ModuleDefinition BuildTreasure(Mats m)
+    {
+        const float size = 20f;
+        var go = Room("Room_Treasure", size, size, m, 4);
+        var geo = go.transform.Find("Geometry");
+        foreach (float x in new[] { 5f, size - 5f })
+            foreach (float z in new[] { 5f, size - 5f })
+            {
+                var at = new Vector3(x, 0f, z) - Corner;
+                ProjectSetup.Box(geo, "Pillar_Base", at + Vector3.up * 0.2f, new Vector3(1.3f, 0.4f, 1.3f), m.wall);
+                ProjectSetup.Box(geo, "Pillar", at + Vector3.up * (RoomH / 2f), new Vector3(0.95f, RoomH, 0.95f), m.wall);
+                ProjectSetup.Box(geo, "Pillar_Cap", at + Vector3.up * (RoomH - 0.2f), new Vector3(1.3f, 0.4f, 1.3f), m.wall);
+            }
+        return Save(go, new[] { "Room", "Treasure" }, 1f, 1, 0, new[] { "Room" });
     }
 
     /// <summary>

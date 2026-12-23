@@ -118,6 +118,9 @@ public class DistanceFog : MonoBehaviour
         {
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = fogColor;
+            // Un píxel inválido (NaN: una malla con una normal a cero) pasa a negro antes del bloom, que lo convertía en un destello.
+            var data = cam.GetUniversalAdditionalCameraData();
+            if (data != null) data.stopNaN = true;
             if (clipBeyondFog) cam.farClipPlane = Mathf.Max(cam.nearClipPlane + 1f, fogEndDistance + 1f);
         }
     }

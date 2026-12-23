@@ -36,16 +36,20 @@ public class FurnitureMesh
 
         void Face(Vector3 outward, params Vector3[] p)
         {
-            var nrm = Vector3.Cross(p[1] - p[0], p[2] - p[0]).normalized;
+            var nrm = Unit(Vector3.Cross(p[1] - p[0], p[2] - p[0]));
             bool flip = Vector3.Dot(nrm, outward) < 0f;
             if (flip) nrm = -nrm;
             int across = grain == 0 ? (Mathf.Abs(outward.y) > Mathf.Abs(outward.z) ? 2 : 1) : grain == 1 ? (Mathf.Abs(outward.x) > Mathf.Abs(outward.z) ? 2 : 0) : (Mathf.Abs(outward.y) > Mathf.Abs(outward.x) ? 0 : 1);
+            // La testa (corte de la tabla): las otras dos medidas; con la de la veta, la textura no tenía superficie.
+            float og = Mathf.Abs(outward[grain]);
+            int along = grain;
+            if (og > Mathf.Abs(outward[(grain + 1) % 3]) && og > Mathf.Abs(outward[(grain + 2) % 3])) { along = (grain + 1) % 3; across = (grain + 2) % 3; }
             int i0 = d.v.Count;
             foreach (var x in p)
             {
                 d.v.Add(center + q * x);
                 d.n.Add(q * nrm);
-                d.uv.Add(new Vector2(x[grain], x[across]) + shift);
+                d.uv.Add(new Vector2(x[along], x[across]) + shift);
             }
             for (int i = 1; i < p.Length - 1; i++)
             {
@@ -77,6 +81,18 @@ public class FurnitureMesh
 
     static readonly float[] Signs = { -1f, 1f };
 
+    /// <summary>
+    /// Longitud 1 sin el mínimo de <c>Vector3.normalized</c>, que da cero por debajo de 0,00001: los cantos de 1-3 mm (tiradores, papeles,
+    /// lamas) se quedaban sin normal, la luz salía inválida (NaN) y el bloom lo convertía en un destello (2026-12-23).
+    /// </summary>
+    static Vector3 Unit(Vector3 v)
+    {
+        float m = Mathf.Max(Mathf.Abs(v.x), Mathf.Max(Mathf.Abs(v.y), Mathf.Abs(v.z)));
+        if (m <= 0f) return Vector3.up;
+        v = v / m;
+        return v / Mathf.Sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    }
+
     /// <summary>Solo el choque.</summary>
     public FurnitureMesh Solid(Vector3 center, Vector3 size, Vector3 euler = default)
     {
@@ -107,22 +123,23 @@ public class FurnitureMesh
             var (r0, y0) = profile[k];
             var (r1, y1) = profile[k + 1];
             int i0 = d.v.Count;
+            bool lid = Mathf.Abs(y1 - y0) < Mathf.Abs(r1 - r0);   // tapa: la textura, desde arriba
             for (int s = 0; s <= sides; s++)
             {
                 float a = s * Mathf.PI * 2f / sides, c = Mathf.Cos(a), z = Mathf.Sin(a);
-                var nrm = new Vector3(c * (y1 - y0) / squash.x, r0 - r1, z * (y1 - y0) / squash.y).normalized;
+                var nrm = Unit(new Vector3(c * (y1 - y0) / squash.x, r0 - r1, z * (y1 - y0) / squash.y));
                 foreach (var (r, y) in new[] { (r0, y0), (r1, y1) })
                 {
                     d.v.Add(at + q * new Vector3(c * r * squash.x, y, z * r * squash.y));
                     d.n.Add(q * nrm);
-                    d.uv.Add(new Vector2(y + shift, a * Mathf.Max(r0, r1)));
+                    d.uv.Add(lid ? new Vector2(c * r + shift, z * r) : new Vector2(y + shift, a * Mathf.Max(r0, r1)));
                 }
             }
             for (int s = 0; s < sides; s++)
             {
                 int i = i0 + s * 2;
-                d.t.Add(i); d.t.Add(i + 1); d.t.Add(i + 2);
-                d.t.Add(i + 1); d.t.Add(i + 3); d.t.Add(i + 2);
+                if (r0 > 0f) { d.t.Add(i); d.t.Add(i + 1); d.t.Add(i + 2); }   // en la punta, un solo triángulo
+                if (r1 > 0f) { d.t.Add(i + 1); d.t.Add(i + 3); d.t.Add(i + 2); }
             }
         }
         return this;
@@ -163,12 +180,40 @@ public class FurnitureMesh
             mesh.SetUVs(0, d.uv);
             mesh.SetTriangles(d.t, 0);
             mesh.RecalculateBounds();
-            mesh.RecalculateTangents();
+            mesh.SetTangents(Tangents(d));
             var go = new GameObject(m.name);
             go.transform.SetParent(_root, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             go.AddComponent<MeshRenderer>().sharedMaterial = m;
         }
+    }
+
+    /// <summary>Tangentes para el relieve, siempre válidas (las piezas diminutas también).</summary>
+    static List<Vector4> Tangents(Data d)
+    {
+        int n = d.v.Count;
+        var tu = new Vector3[n];
+        var tv = new Vector3[n];
+        for (int i = 0; i < d.t.Count; i += 3)
+        {
+            int a = d.t[i], b = d.t[i + 1], c = d.t[i + 2];
+            Vector3 e1 = d.v[b] - d.v[a], e2 = d.v[c] - d.v[a];
+            Vector2 u1 = d.uv[b] - d.uv[a], u2 = d.uv[c] - d.uv[a];
+            float sign = u1.x * u2.y - u2.x * u1.y < 0f ? -1f : 1f;
+            Vector3 du = (e1 * u2.y - e2 * u1.y) * sign, dv = (e2 * u1.x - e1 * u2.x) * sign;
+            foreach (int k in new[] { a, b, c }) { tu[k] += du; tv[k] += dv; }
+        }
+        var list = new List<Vector4>(n);
+        for (int i = 0; i < n; i++)
+        {
+            var nrm = d.n[i];
+            var t = tu[i] - nrm * Vector3.Dot(nrm, tu[i]);
+            if (t.x == 0f && t.y == 0f && t.z == 0f) t = Vector3.Cross(nrm, Mathf.Abs(nrm.y) < 0.9f ? Vector3.up : Vector3.right);
+            t = Unit(t);
+            t = Unit(t - nrm * Vector3.Dot(nrm, t));
+            list.Add(new Vector4(t.x, t.y, t.z, Vector3.Dot(Vector3.Cross(nrm, t), tv[i]) < 0f ? -1f : 1f));
+        }
+        return list;
     }
 
     // ------------------------------------------------------------------ materiales

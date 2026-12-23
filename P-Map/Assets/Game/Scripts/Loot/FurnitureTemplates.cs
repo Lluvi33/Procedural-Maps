@@ -118,8 +118,8 @@ public partial class Furniture
                 for (int i = 0; i < 4; i++)
                     m.Box(q * V(0f, 0.075f + i * 0.13f, s * 0.5f - 0.022f), V(s - 0.05f, 0.122f, 0.018f), _pale, false, V(0f, side * 90f, 0f), 0.004f);
                 foreach (float x in new[] { -1f, 1f })
-                    m.Box(q * V(x * (s * 0.5f - 0.04f), s * 0.5f, s * 0.5f - 0.008f), V(0.07f, s, 0.016f), _wood, false, V(0f, side * 90f, 0f), 0.004f);
-                m.Box(q * V(0f, s * 0.5f, s * 0.5f - 0.008f), V(0.62f, 0.06f, 0.014f), _wood, false, V(0f, side * 90f, 45f), 0.004f);
+                    m.Box(q * V(x * (s * 0.5f - 0.04f), s * 0.5f - 0.015f, s * 0.5f - 0.008f), V(0.07f, s - 0.03f, 0.016f), _wood, false, V(0f, side * 90f, 0f), 0.004f);
+                m.Box(q * V(0f, s * 0.5f, s * 0.5f - 0.01f), V(0.62f, 0.06f, 0.014f), _wood, false, V(0f, side * 90f, 45f), 0.004f);
             }
             for (int i = 0; i < 4; i++) m.Box(V(0f, s - 0.012f, -0.198f + i * 0.132f), V(s, 0.024f, 0.126f), _pale, false, default, 0.004f);
             m.Solid(V(0f, s * 0.5f, 0f), Vector3.one * s);
@@ -140,9 +140,9 @@ public partial class Furniture
             m.Box(V(0f, h * 0.5f, d * 0.5f), V(w, h, 0.022f), _wood);
             m.Box(V(0f, h * 0.5f, d * 0.5f + 0.012f), V(w - 0.09f, h - 0.07f, 0.014f), _pale);
             m.Solid(V(0f, h * 0.5f, d * 0.5f + 0.005f), V(w, h, 0.035f));
-            m.Box(V(0f, 0.018f, 0f), V(w - 0.03f, 0.016f, d - 0.02f), _dark, true);
+            m.Box(V(0f, 0.02f, 0f), V(w - 0.036f, 0.012f, d - 0.026f), _dark, true);
             foreach (float x in new[] { -1f, 1f }) m.Box(V(x * (w * 0.5f - 0.022f), h * 0.42f, 0f), V(0.014f, h * 0.7f, d - 0.02f), _dark, true);
-            m.Box(V(0f, h * 0.42f, -d * 0.5f + 0.02f), V(w - 0.03f, h * 0.7f, 0.014f), _dark, true);
+            m.Box(V(0f, h * 0.41f, -d * 0.5f + 0.02f), V(w - 0.038f, h * 0.67f, 0.014f), _dark, true);
             for (int i = 0; i < rings; i++) m.Ring(V(rings == 1 ? 0f : (i * 2 - 1) * w * 0.27f, h * 0.56f, d * 0.5f + 0.022f), _iron);
             m.Build();
             var s = dr.gameObject.AddComponent<SearchSpot>();
@@ -189,13 +189,13 @@ public partial class Furniture
             var m = new FurnitureMesh(t);
             for (int i = 0; i < 7; i++) m.Box(V(-0.6f + i * 0.2f, h * 0.5f, -d * 0.5f + 0.012f), V(0.196f, h - 0.06f, 0.022f), _dark);
             m.Solid(V(0f, h * 0.5f, -d * 0.5f + 0.012f), V(w, h, 0.024f));
-            m.Box(V(0f, 0.06f, 0f), V(w, 0.08f, d), _dark, true);
+            m.Box(V(0f, 0.06f, 0f), V(w - 0.006f, 0.08f, d), _dark, true);
             m.Box(V(0f, h - 0.02f, 0.01f), V(w + 0.04f, 0.04f, d + 0.04f), _dark, true);
             m.Box(V(0f, h + 0.03f, 0.02f), V(w + 0.12f, 0.07f, d + 0.1f), _wood, false, default, 0.028f);   // cornisa
             foreach (float x in new[] { -1f, 1f })
             {
                 m.Box(V(x * (w * 0.5f - 0.015f), h * 0.5f, 0f), V(0.03f, h - 0.06f, d - 0.02f), _wood, true);
-                m.Box(V(x * (w * 0.5f - 0.03f), h * 0.5f, d * 0.5f - 0.03f), V(0.06f, h - 0.08f, 0.05f), _dark);
+                m.Box(V(x * (w * 0.5f - 0.03f), h * 0.5f, d * 0.5f - 0.03f), V(0.066f, h - 0.08f, 0.05f), _dark);
                 foreach (float z in new[] { -1f, 1f }) m.Turned(V(x * (w * 0.5f - 0.08f), 0f, z * (d * 0.5f - 0.08f)), _dark, 10, (0f, 0f), (0.04f, 0f), (0.055f, 0.02f), (0.045f, 0.04f));
             }
             m.Box(V(wall, h * 0.5f, -0.03f), V(0.024f, h - 0.12f, d - 0.1f), _wood, true);
@@ -374,7 +374,7 @@ public partial class Furniture
             var m = new FurnitureMesh(t);
             foreach (float x in new[] { -1f, 1f })
                 foreach (float z in new[] { -1f, 1f }) m.Box(V(x * (w * 0.5f - 0.025f), h * 0.5f, z * (d * 0.5f - 0.025f)), V(0.05f, h, 0.05f), _dark);
-            foreach (float x in new[] { -1f, 1f }) { m.Box(V(x * (w * 0.5f - 0.025f), h * 0.5f, 0f), V(0.02f, 0.05f, 0.44f), _dark, false, V(62f, 0f, 0f)); m.Solid(V(x * (w * 0.5f - 0.025f), h * 0.5f, 0f), V(0.05f, h, d)); }
+            foreach (float x in new[] { -1f, 1f }) { m.Box(V(x * (w * 0.5f - 0.025f), h * 0.5f, 0f), V(0.026f, 0.05f, 0.44f), _dark, false, V(62f, 0f, 0f)); m.Solid(V(x * (w * 0.5f - 0.025f), h * 0.5f, 0f), V(0.05f, h, d)); }
             m.Box(V(0f, h * 0.5f, -d * 0.5f + 0.02f), V(1.66f, 0.05f, 0.014f), _dark, false, V(0f, 0f, 47f));
             m.Solid(V(0f, h * 0.5f, -d * 0.5f + 0.01f), V(w, h, 0.02f));
             var levels = new[] { 0.16f, 0.62f, 1.1f, 1.56f };
@@ -389,7 +389,7 @@ public partial class Furniture
             m.Turned(V(0.48f, 1.114f, 0f), _clay, 10, (0f, 0f), (0.045f, 0f), (0.05f, 0.16f), (0.028f, 0.2f), (0.034f, 0.23f), (0f, 0.23f));
             m.Box(V(-0.3f, 1.66f, 0f), V(0.3f, 0.17f, 0.22f), _dark).Box(V(-0.3f, 1.66f, 0.113f), V(0.03f, 0.17f, 0.008f), _iron);
             Pot(m, V(0.15f, 1.574f, 0f), 0.09f, _clay);
-            m.Turned(V(0.42f, 1.63f, 0.06f), _paper, 8, V(90f, 0f, 14f), Vector2.one, (0f, 0f), (0.03f, 0f), (0.03f, 0.02f), (0.03f, -0.2f), (0f, -0.2f));
+            m.Turned(V(0.42f, 1.63f, 0.06f), _paper, 8, V(90f, 0f, 14f), Vector2.one, (0f, -0.2f), (0.03f, -0.2f), (0.03f, 0.02f), (0f, 0.02f));   // de abajo arriba: al revés salía del revés
             m.Build();
             var lt = Top(t, pool, 1.115f, new Vector2(0.24f, 0.05f), 0.14f, 0.7f);
             lt.hideUnder = false;
